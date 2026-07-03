@@ -24,7 +24,7 @@ fn energy_compensated_oren_nayar(rho: Vec3, sigma: f32, wi: Vec3, wo: Vec3) -> V
     let s_over_t = if s > 0.0 {
         s / f32::max(wi.cos_theta(), wo.cos_theta())
     } else {
-        0.0
+        s
     };
     let a = 1.0 - 0.5 * (sigma_squared / (sigma_squared + 0.33));
     let b = 0.45 * sigma_squared / (sigma_squared + 0.09);

@@ -960,9 +960,7 @@ impl eframe::App for Viewer {
         self.poll_renders(ui.ctx());
 
         egui::Panel::left("control_panel").show(ui, |ui| {
-            let spacing = 10.0;
-
-            ui.add_space(spacing);
+            ui.heading("Object");
 
             if ui.button("Load Object").clicked() {
                 self.error = None;
@@ -986,9 +984,8 @@ impl eframe::App for Viewer {
                 ui.label(format!("Failed to load obj: {error}"));
             }
 
-            ui.add_space(spacing);
             ui.separator();
-            ui.add_space(spacing);
+            ui.heading("Environment");
 
             ui.horizontal(|ui| {
                 if ui.button("Load Environment Map").clicked() {
@@ -1025,9 +1022,8 @@ impl eframe::App for Viewer {
                 }
             }
 
-            ui.add_space(spacing);
             ui.separator();
-            ui.add_space(spacing);
+            ui.heading("Material");
 
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let m = &mut self.material;
@@ -1106,11 +1102,10 @@ impl eframe::App for Viewer {
                     ui.add(egui::Slider::new(&mut m.fuzz_roughness, 0.0..=1.0).text("Roughness"));
                 });
 
-                ui.add_space(spacing);
                 ui.separator();
-                ui.add_space(spacing);
+                ui.heading("Render");
 
-                ui.collapsing("Render Settings", |ui| {
+                ui.collapsing("Settings", |ui| {
                     let c = &mut self.config;
                     ui.add(egui::Slider::new(&mut c.width, 64..=2048).text("Width"));
                     ui.add(egui::Slider::new(&mut c.height, 64..=2048).text("Height"));
@@ -1130,8 +1125,6 @@ impl eframe::App for Viewer {
                         );
                     });
                 });
-
-                ui.add_space(spacing);
 
                 if ui.button("Render").clicked() {
                     if let Some(model) = self.model.clone() {

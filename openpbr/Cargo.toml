@@ -11,6 +11,7 @@ glam.workspace = true
 rand = { workspace = true, optional = true }
 
 [dev-dependencies]
+openpbr = { path = ".", features = ["rand"] }
 openpbr-oracle = { path = "../openpbr-oracle" }
 integrate = "0.3.1"
 statrs = "0.18.0"
