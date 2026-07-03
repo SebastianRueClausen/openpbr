@@ -1,22 +1,16 @@
-use crate::{
-    Sampler,
-    consts::DENOM_TOLERANCE,
-    fresnel::{average_dielectric_fresnel, f0_from_ior, fresnel_dielectric},
-    material::Material,
-    math::SphericalCoordinates,
-};
 use glam::Vec3;
 
 use super::{
-    Lobe, LobeType, PerLobe, Sample, Throughput,
-    coat::Coat,
-    diffuse::Diffuse,
-    fuzz::Fuzz,
-    metal::Metal,
-    specular_reflection::{self, SpecularReflection},
-    specular_transmission::SpecularTransmission,
+    Coat, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample, SpecularReflection,
+    SpecularTransmission,
 };
+use crate::consts::DENOM_TOLERANCE;
+use crate::fresnel::{average_dielectric, dielectric, f0_from_ior};
+use crate::lobes::specular_reflection;
+use crate::math::SphericalCoordinates;
+use crate::{Material, Sampler, Throughput};
 
+#[derive(Clone, Copy, Debug)]
 pub struct Bsdf {
     fuzz: Fuzz,
     coat: Coat,
@@ -268,11 +262,11 @@ fn compute_weights(
 
         // OpenPBR Eq. (66): internal coat average Fresnel.
         let avg_fresnel = 1.0
-            - (1.0 - average_dielectric_fresnel(material.coat_ior))
+            - (1.0 - average_dielectric(material.coat_ior))
                 / (material.coat_ior * material.coat_ior);
 
         // OpenPBR Eq. (68): blend between directional and average Fresnel.
-        let fresnel = fresnel_dielectric(material.coat_ior, wo.cos_theta().abs());
+        let fresnel = dielectric(material.coat_ior, wo.cos_theta().abs());
         let diffuse_refl_coeff = fresnel + (avg_fresnel - fresnel) * base_roughness;
 
         // OpenPBR Eq. (65): darkening factor.

@@ -1,26 +1,13 @@
-use crate::{
-    consts::DENSITY_EPSILON,
-    fresnel::schlick,
-    material::Material,
-    math::{LocalRotation, SphericalCoordinates},
-    microfacet::{self, Microfacet},
-    Sampler,
-};
-use glam::Vec3;
 use std::f32::consts::PI;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use glam::Vec3;
 
-/// F82-tint Schlick model. OpenPBR Eq. (30).
-/// `f0` is the normal-incidence reflectance (base_weight * base_color).
-/// `tint` is the specular tint (specular_weight * specular_color).
-fn fresnel_metal(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
-    const MU_BAR: f32 = 1.0 / 7.0;
-    let denom = MU_BAR * (1.0 - MU_BAR).powi(6);
-    let fresnel = schlick(f0, cos_theta)
-        - cos_theta * (1.0 - cos_theta).powi(6) * (Vec3::ONE - tint) * schlick(f0, MU_BAR) / denom;
-    fresnel.clamp(Vec3::ZERO, Vec3::ONE)
-}
+use super::{Lobe, LobeType, Sample, Throughput};
+use crate::consts::DENSITY_EPSILON;
+use crate::fresnel::metal;
+use crate::math::{LocalRotation, SphericalCoordinates};
+use crate::microfacet::{self, Microfacet};
+use crate::{Material, Sampler};
 
 fn brdf_and_density(
     microfacet: &Microfacet,
@@ -30,10 +17,11 @@ fn brdf_and_density(
     f0: Vec3,
     tint: Vec3,
 ) -> (Vec3, f32) {
-    let fresnel = fresnel_metal(wo.dot(microfacet_normal).abs(), f0, tint);
+    let fresnel = metal(wo.dot(microfacet_normal).abs(), f0, tint);
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Metal {
     pub base_weight: f32,
     pub base_color: Vec3,
@@ -137,6 +125,6 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        fresnel_metal(wo.cos_theta().abs(), f0, tint)
+        metal(wo.cos_theta().abs(), f0, tint)
     }
 }

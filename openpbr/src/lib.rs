@@ -7,6 +7,6 @@ mod microfacet;
 pub mod sampler;
 mod sampling;
 
-pub use lobes::bsdf::Bsdf;
+pub use lobes::{Bsdf, Sample, Throughput};
 pub use material::Material;
 pub use sampler::Sampler;

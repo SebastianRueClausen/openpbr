@@ -1,26 +1,6 @@
-#![allow(dead_code)]
-
 use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
-
-pub fn uniform_hemisphere(random: Vec2) -> Vec3 {
-    let cos_theta = random.x;
-    let radius = (1.0 - cos_theta.powi(2)).max(0.0).sqrt();
-    let phi = random.y * 2.0 * PI;
-    Vec3::new(radius * phi.cos(), radius * phi.sin(), cos_theta)
-}
-
-pub const UNIFORM_HEMISPHERE_DENSITY: f32 = 1.0 / (2.0 * PI);
-
-pub fn uniform_sphere(random: Vec2) -> Vec3 {
-    let cos_theta = 1.0 - 2.0 * random.x;
-    let radius = (1.0 - cos_theta.powi(2)).max(0.0).sqrt();
-    let phi = random.y * 2.0 * PI;
-    Vec3::new(radius * phi.cos(), radius * phi.sin(), cos_theta)
-}
-
-pub const UNIFORM_SPHERE_DENSITY: f32 = 1.0 / (4.0 * PI);
 
 pub fn uniform_disk_polar(random: Vec2) -> Vec2 {
     let radius = random.x.sqrt();

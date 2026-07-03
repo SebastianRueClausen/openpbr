@@ -1,8 +1,10 @@
+use std::f32::consts::PI;
+
+use glam::{FloatExt, Vec2, Vec3};
+
 use crate::consts::DENOM_TOLERANCE;
 use crate::math::{SphericalCoordinates, SurfaceBasis};
 use crate::sampling;
-use glam::{FloatExt, Vec2, Vec3};
-use std::f32::consts::PI;
 
 /// The Throwbridge-Reitz microfacet distribution.
 pub struct Microfacet {

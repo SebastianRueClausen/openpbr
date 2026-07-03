@@ -1,8 +1,9 @@
-use crate::{material::Material, math::SphericalCoordinates, sampling, Sampler};
-use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
 
+use glam::{Vec2, Vec3};
+
 use super::{Lobe, LobeType, Sample, Throughput};
+use crate::{Sampler, material::Material, math::SphericalCoordinates, sampling};
 
 /// # The Fuzz Lobe
 ///
@@ -10,6 +11,7 @@ use super::{Lobe, LobeType, Sample, Throughput};
 /// implementation and the Adobe implementation, it's an implementation of the model proposed
 /// by the paper "Practical Multiple-Scattering Sheen Using Linearly Transformed Cosines"
 /// by Zeltner, Burley, and Chiang (2022).
+#[derive(Clone, Copy, Debug)]
 pub struct Fuzz {
     pub weight: f32,
     pub color: Vec3,
@@ -28,11 +30,7 @@ impl From<&Material> for Fuzz {
 
 fn phi(v: Vec3) -> f32 {
     let p = f32::atan2(v.y, v.x);
-    if p < 0.0 {
-        p + 2.0 * PI
-    } else {
-        p
-    }
+    if p < 0.0 { p + 2.0 * PI } else { p }
 }
 
 impl Lobe for Fuzz {

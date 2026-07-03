@@ -1,15 +1,13 @@
-use crate::{
-    Sampler,
-    consts::{DENOM_TOLERANCE, IOR_EPSILON},
-    fresnel::{f0_from_ior, fresnel_dielectric},
-    material::Material,
-    math::{LocalRotation, SphericalCoordinates},
-    microfacet::{self, Microfacet},
-};
-use glam::Vec3;
 use std::f32::consts::PI;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use glam::Vec3;
+
+use super::{Lobe, LobeType};
+use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
+use crate::fresnel::{dielectric, f0_from_ior};
+use crate::math::{LocalRotation, SphericalCoordinates};
+use crate::microfacet::{self, Microfacet};
+use crate::{Material, Sample, Sampler, Throughput};
 
 /// Computes the effective specular IOR as seen from outside the coat layer. OpenPBR Eq. (60).
 ///
@@ -45,7 +43,7 @@ fn specular_ior_ratio(
 /// effective angle of incidence is shallower than the geometric angle.
 fn specular_fresnel(outer_ior: f32, fresnel_ior: f32, cos_theta: f32) -> Vec3 {
     let refracted_cos_theta = (1.0 - (1.0 - cos_theta.powi(2)) / outer_ior.powi(2)).sqrt();
-    Vec3::splat(fresnel_dielectric(fresnel_ior, refracted_cos_theta))
+    Vec3::splat(dielectric(fresnel_ior, refracted_cos_theta))
 }
 
 fn brdf_and_density(
@@ -61,10 +59,7 @@ fn brdf_and_density(
     let fresnel = if wo.is_in_upper_hemisphere() {
         specular_fresnel(outer_ior, fresnel_ior, wo.dot(microfacet_normal).abs())
     } else {
-        Vec3::splat(fresnel_dielectric(
-            1.0 / ior_ratio,
-            wo.dot(microfacet_normal).abs(),
-        ))
+        Vec3::splat(dielectric(1.0 / ior_ratio, wo.dot(microfacet_normal).abs()))
     };
     let (brdf, density) =
         microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel);
@@ -79,6 +74,7 @@ fn brdf_and_density(
 /// changes the incident direction and can cause issues with total internal reflections. The
 /// OpenPBR specifications propose to ways to handle this. This implementation uses the second.
 /// In particular, it approximates the resulting Fresnel factor. See OpenPBR Eq. (75).
+#[derive(Clone, Copy, Debug)]
 pub struct SpecularReflection {
     /// The IOR ratio across the specular interface.
     pub ior_ratio: f32,
@@ -234,7 +230,7 @@ impl Lobe for SpecularReflection {
         let fresnel = if wo.is_in_upper_hemisphere() {
             specular_fresnel(self.outer_ior, self.fresnel_ior, cos_theta)
         } else {
-            Vec3::splat(fresnel_dielectric(1.0 / self.ior_ratio, cos_theta))
+            Vec3::splat(dielectric(1.0 / self.ior_ratio, cos_theta))
         };
 
         self.specular_color * fresnel

@@ -1,20 +1,15 @@
-use super::Throughput;
-use super::bsdf::Bsdf;
-use super::coat::Coat;
-use super::diffuse::Diffuse;
-use super::fuzz::Fuzz;
-use super::metal::Metal;
-use super::specular_reflection::SpecularReflection;
-use super::specular_transmission::SpecularTransmission;
-use crate::material::Material;
-use crate::math::SphericalCoordinates;
-use crate::sampling;
-use crate::{lobes::Lobe, lobes::Sample};
-use glam::Vec3;
+use std::f32::consts::PI;
+use std::ops::Range;
+
+use glam::{Vec2, Vec3};
 use integrate::romberg::romberg_method;
 use rand::{RngExt, SeedableRng};
 use statrs::distribution::{ChiSquared, ContinuousCDF};
-use std::{f32::consts::PI, ops::Range};
+
+use super::Throughput;
+use super::{Bsdf, Coat, Diffuse, Fuzz, Metal, SpecularReflection, SpecularTransmission};
+use crate::math::SphericalCoordinates;
+use crate::{Material, Sample, lobes::Lobe};
 
 /// Test that the given lobe has some desired properties. In particular:
 /// - `lobe.sample` correctly samples the distribution of `density`.
@@ -141,7 +136,7 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
     pub fn run(&self, rng: &mut impl rand::Rng) {
         let significance_level: f32 = 0.01;
 
-        let wo = sampling::uniform_hemisphere(rng.random());
+        let wo = uniform_hemisphere(rng.random());
 
         let expected_freqs = self.integrated_freq_table(wo);
 
@@ -158,8 +153,8 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
 
         // Test Helmholtz reciprocity.
         for _ in 0..self.sample_count {
-            let wo = sampling::uniform_hemisphere(rng.random());
-            let wi = sampling::uniform_hemisphere(rng.random());
+            let wo = uniform_hemisphere(rng.random());
+            let wi = uniform_hemisphere(rng.random());
             let a = self.lobe.eval(wo, wi);
             let b = self.lobe.eval(wi, wo);
             let error = throughput_error(&a, &b);
@@ -202,6 +197,13 @@ fn throughput_error(a: &Throughput, b: &Throughput) -> Vec3 {
     let b = b.total();
     let denom = a.abs().max(b.abs()) + Vec3::splat(1e-7);
     (a - b).abs() / denom
+}
+
+fn uniform_hemisphere(random: Vec2) -> Vec3 {
+    let cos_theta = random.x;
+    let radius = (1.0 - cos_theta.powi(2)).max(0.0).sqrt();
+    let phi = random.y * 2.0 * PI;
+    Vec3::new(radius * phi.cos(), radius * phi.sin(), cos_theta)
 }
 
 fn integrate<F: Fn(f32, f32) -> f32 + Sync + Send + Copy>(

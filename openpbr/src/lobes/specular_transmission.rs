@@ -1,15 +1,13 @@
-use crate::{
-    consts::DENOM_TOLERANCE,
-    fresnel::fresnel_dielectric,
-    material::Material,
-    math::{LocalRotation, SphericalCoordinates},
-    microfacet::Microfacet,
-    Sampler,
-};
-use glam::Vec3;
 use std::f32::consts::PI;
 
+use glam::Vec3;
+
 use super::{Lobe, LobeType, Sample, Throughput};
+use crate::consts::DENOM_TOLERANCE;
+use crate::fresnel::dielectric;
+use crate::math::{LocalRotation, SphericalCoordinates};
+use crate::microfacet::Microfacet;
+use crate::{Material, Sampler};
 
 fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
     if transmission_depth == 0.0 {
@@ -65,7 +63,7 @@ fn bsdf_and_density(
         .max(DENOM_TOLERANCE);
     let density = microfacet_density * wi_dot_normal.abs() / denom;
 
-    let fresnel = fresnel_dielectric(1.0 / ior, wo_dot_normal.abs());
+    let fresnel = dielectric(1.0 / ior, wo_dot_normal.abs());
     let transmission = (1.0 - fresnel).clamp(0.0, 1.0);
     let visibility = microfacet.visibility(wo, wi);
 
@@ -78,6 +76,7 @@ fn bsdf_and_density(
     (btdf * tint(transmission_color, transmission_depth), density)
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct SpecularTransmission {
     pub specular_ior: f32,
     pub transmission_color: Vec3,
@@ -207,7 +206,7 @@ impl Lobe for SpecularTransmission {
     fn estimate_directional_albedo(&self, wo: Vec3) -> Vec3 {
         let ior = self.ior(wo);
         let cos_theta = wo.cos_theta().abs();
-        let transmittance = (1.0 - fresnel_dielectric(1.0 / ior, cos_theta)).clamp(0.0, 1.0);
+        let transmittance = (1.0 - dielectric(1.0 / ior, cos_theta)).clamp(0.0, 1.0);
         tint(self.transmission_color, self.transmission_depth) * transmittance
     }
 }

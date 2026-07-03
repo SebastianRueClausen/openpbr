@@ -9,15 +9,18 @@ pub mod specular_transmission;
 #[cfg(test)]
 mod test;
 
-use glam::Vec3;
 use std::ops::{Index, IndexMut};
 
-use crate::Sampler;
+use glam::Vec3;
 
-pub use {
-    coat::Coat, diffuse::Diffuse, fuzz::Fuzz, metal::Metal,
-    specular_reflection::SpecularReflection, specular_transmission::SpecularTransmission,
-};
+use crate::Sampler;
+pub use bsdf::Bsdf;
+pub use coat::Coat;
+pub use diffuse::Diffuse;
+pub use fuzz::Fuzz;
+pub use metal::Metal;
+pub use specular_reflection::SpecularReflection;
+pub use specular_transmission::SpecularTransmission;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Throughput {
@@ -102,8 +105,8 @@ impl LobeType {
 
 /// A fixed-size map from each [`LobeType`] to a value of type `T`, backed by an array
 /// indexed by the lobe's discriminant.
-#[derive(Clone, Copy)]
-pub struct PerLobe<T>([T; LobeType::ALL.len()]);
+#[derive(Debug, Clone, Copy)]
+struct PerLobe<T>([T; LobeType::ALL.len()]);
 
 impl<T> PerLobe<T> {
     /// Build a map from values listed in [`LobeType::ALL`] order.

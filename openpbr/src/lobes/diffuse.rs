@@ -1,13 +1,12 @@
-use crate::{
-    Sampler,
-    material::Material,
-    math::SphericalCoordinates,
-    sampling::{cosine_hemisphere_density, cosine_hemisphere_sample},
-};
-use glam::Vec3;
 use std::f32::consts::PI;
 
+use glam::Vec3;
+
 use super::{Lobe, LobeType, Sample, Throughput};
+use crate::Sampler;
+use crate::material::Material;
+use crate::math::SphericalCoordinates;
+use crate::sampling::{cosine_hemisphere_density, cosine_hemisphere_sample};
 
 fn oren_nayar(cos_theta: f32, sigma_squared: f32) -> f32 {
     let a = 1.0 - 0.5 * (sigma_squared / (sigma_squared + 0.33));
@@ -43,6 +42,7 @@ fn energy_compensated_oren_nayar(rho: Vec3, sigma: f32, wi: Vec3, wo: Vec3) -> V
 /// As by the OpenPBR specifications, this implements the energy-preserving Oren-Nayar model
 /// proposed in "EON: A practical energy-preserving rough diffuse BRDF" by Jamie Portsmouth,
 /// Peter Kutz and Stephen Hill (2024).
+#[derive(Clone, Copy, Debug)]
 pub struct Diffuse {
     pub weight: f32,
     pub color: Vec3,
