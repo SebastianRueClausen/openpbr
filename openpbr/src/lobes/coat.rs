@@ -1,7 +1,7 @@
 use crate::{
     Sampler,
     consts::IOR_EPSILON,
-    fresnel::dielectric,
+    fresnel,
     material::Material,
     math::{LocalRotation, SphericalCoordinates},
     microfacet::{self, Microfacet},
@@ -18,7 +18,7 @@ fn brdf_and_density(
     microfacet_normal: Vec3,
     ior: f32,
 ) -> (Vec3, f32) {
-    let fresnel = Vec3::splat(dielectric(ior, wo.dot(microfacet_normal).abs()));
+    let fresnel = Vec3::splat(fresnel::dielectric(ior, wo.dot(microfacet_normal).abs()));
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -146,6 +146,6 @@ impl Lobe for Coat {
             return Vec3::ZERO;
         }
 
-        Vec3::splat(dielectric(self.ior(wo), wo.cos_theta().abs()))
+        Vec3::splat(fresnel::dielectric(self.ior(wo), wo.cos_theta().abs()))
     }
 }

@@ -4,7 +4,7 @@ use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
 use crate::consts::DENOM_TOLERANCE;
-use crate::fresnel::dielectric;
+use crate::fresnel;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
 use crate::{Material, Sampler};
@@ -63,7 +63,7 @@ fn bsdf_and_density(
         .max(DENOM_TOLERANCE);
     let density = microfacet_density * wi_dot_normal.abs() / denom;
 
-    let fresnel = dielectric(1.0 / ior, wo_dot_normal.abs());
+    let fresnel = fresnel::dielectric(1.0 / ior, wo_dot_normal.abs());
     let transmission = (1.0 - fresnel).clamp(0.0, 1.0);
     let visibility = microfacet.visibility(wo, wi);
 
@@ -206,7 +206,7 @@ impl Lobe for SpecularTransmission {
     fn estimate_directional_albedo(&self, wo: Vec3) -> Vec3 {
         let ior = self.ior(wo);
         let cos_theta = wo.cos_theta().abs();
-        let transmittance = (1.0 - dielectric(1.0 / ior, cos_theta)).clamp(0.0, 1.0);
+        let transmittance = (1.0 - fresnel::dielectric(1.0 / ior, cos_theta)).clamp(0.0, 1.0);
         tint(self.transmission_color, self.transmission_depth) * transmittance
     }
 }

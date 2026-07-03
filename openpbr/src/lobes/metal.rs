@@ -4,7 +4,7 @@ use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
-use crate::fresnel::metal;
+use crate::fresnel;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
 use crate::{Material, Sampler};
@@ -17,7 +17,7 @@ fn brdf_and_density(
     f0: Vec3,
     tint: Vec3,
 ) -> (Vec3, f32) {
-    let fresnel = metal(wo.dot(microfacet_normal).abs(), f0, tint);
+    let fresnel = fresnel::metal(wo.dot(microfacet_normal).abs(), f0, tint);
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -125,6 +125,6 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        metal(wo.cos_theta().abs(), f0, tint)
+        fresnel::metal(wo.cos_theta().abs(), f0, tint)
     }
 }

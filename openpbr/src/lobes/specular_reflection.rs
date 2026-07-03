@@ -4,7 +4,7 @@ use glam::Vec3;
 
 use super::{Lobe, LobeType};
 use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
-use crate::fresnel::{dielectric, f0_from_ior};
+use crate::fresnel;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
 use crate::{Material, Sample, Sampler};
@@ -30,7 +30,7 @@ fn specular_ior_ratio(
     specular_weight: f32,
 ) -> f32 {
     let ior = effective_specular_ior(specular_ior, coat_ior, coat_weight);
-    let f0 = f0_from_ior(ior);
+    let f0 = fresnel::f0_from_ior(ior);
     let clamped_weight = specular_weight.clamp(0.0, 1.0 / f0.max(DENOM_TOLERANCE));
     let epsilon = (ior - 1.0).signum() * (clamped_weight * f0).sqrt();
     (1.0 + epsilon) / (1.0 - epsilon).max(DENOM_TOLERANCE)
@@ -43,7 +43,7 @@ fn specular_ior_ratio(
 /// effective angle of incidence is shallower than the geometric angle.
 fn specular_fresnel(outer_ior: f32, fresnel_ior: f32, cos_theta: f32) -> Vec3 {
     let refracted_cos_theta = (1.0 - (1.0 - cos_theta.powi(2)) / outer_ior.powi(2)).sqrt();
-    Vec3::splat(dielectric(fresnel_ior, refracted_cos_theta))
+    Vec3::splat(fresnel::dielectric(fresnel_ior, refracted_cos_theta))
 }
 
 fn brdf_and_density(
@@ -59,7 +59,10 @@ fn brdf_and_density(
     let fresnel = if wo.is_in_upper_hemisphere() {
         specular_fresnel(outer_ior, fresnel_ior, wo.dot(microfacet_normal).abs())
     } else {
-        Vec3::splat(dielectric(1.0 / ior_ratio, wo.dot(microfacet_normal).abs()))
+        Vec3::splat(fresnel::dielectric(
+            1.0 / ior_ratio,
+            wo.dot(microfacet_normal).abs(),
+        ))
     };
     let (brdf, density) =
         microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel);
@@ -230,7 +233,7 @@ impl Lobe for SpecularReflection {
         let fresnel = if wo.is_in_upper_hemisphere() {
             specular_fresnel(self.outer_ior, self.fresnel_ior, cos_theta)
         } else {
-            Vec3::splat(dielectric(1.0 / self.ior_ratio, cos_theta))
+            Vec3::splat(fresnel::dielectric(1.0 / self.ior_ratio, cos_theta))
         };
 
         self.specular_color * fresnel
