@@ -1,10 +1,11 @@
+use super::Throughput;
+use super::bsdf::Bsdf;
 use super::coat::Coat;
 use super::diffuse::Diffuse;
 use super::fuzz::Fuzz;
 use super::metal::Metal;
 use super::specular_reflection::SpecularReflection;
 use super::specular_transmission::SpecularTransmission;
-use super::Throughput;
 use crate::material::Material;
 use crate::math::SphericalCoordinates;
 use crate::sampling;
@@ -156,7 +157,6 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
         );
 
         // Test Helmholtz reciprocity.
-
         for _ in 0..self.sample_count {
             let wo = sampling::uniform_hemisphere(rng.random());
             let wi = sampling::uniform_hemisphere(rng.random());
@@ -443,6 +443,97 @@ fn specular_transmission_high_ior() {
     };
     standard_test(&SpecularTransmission::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(52));
+}
+
+fn view_dir(cos_theta: f32) -> Vec3 {
+    Vec3::new((1.0 - cos_theta * cos_theta).sqrt(), 0.0, cos_theta)
+}
+
+#[test]
+fn bsdf_diffuse() {
+    let m = Material {
+        base_color: Vec3::new(0.6, 0.4, 0.2),
+        base_diffuse_roughness: 0.3,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.7)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(100));
+}
+
+#[test]
+fn bsdf_metallic() {
+    let m = Material {
+        base_color: Vec3::new(0.9, 0.7, 0.3),
+        base_metalness: 1.0,
+        specular_roughness: 0.3,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.7)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(101));
+}
+
+#[test]
+fn bsdf_dielectric_with_coat() {
+    let m = Material {
+        base_color: Vec3::new(0.8, 0.2, 0.2),
+        specular_roughness: 0.2,
+        coat_weight: 1.0,
+        coat_ior: 1.6,
+        coat_roughness: 0.1,
+        coat_darkening: 1.0,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.5)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(102));
+}
+
+#[test]
+fn bsdf_glass() {
+    let m = Material {
+        base_color: Vec3::ONE,
+        specular_roughness: 0.1,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_color: Vec3::new(0.9, 0.95, 1.0),
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.7)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(103));
+}
+
+#[test]
+fn bsdf_fuzzy_diffuse() {
+    let m = Material {
+        base_color: Vec3::new(0.4, 0.4, 0.5),
+        base_diffuse_roughness: 0.3,
+        fuzz_weight: 0.3,
+        fuzz_color: Vec3::new(0.6, 0.6, 0.7),
+        fuzz_roughness: 0.5,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.7)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(104));
+}
+
+#[test]
+fn bsdf_complex_layered() {
+    // Metallic base under a rough coat with fuzz on top, exercising all layers together.
+    let m = Material {
+        base_color: Vec3::new(0.7, 0.5, 0.2),
+        base_metalness: 0.8,
+        specular_roughness: 0.4,
+        specular_roughness_anisotropy: 0.3,
+        coat_weight: 0.5,
+        coat_ior: 1.6,
+        coat_roughness: 0.4,
+        coat_darkening: 1.0,
+        fuzz_weight: 0.2,
+        fuzz_color: Vec3::ONE,
+        fuzz_roughness: 0.4,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.6)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(105));
 }
 
 #[test]
