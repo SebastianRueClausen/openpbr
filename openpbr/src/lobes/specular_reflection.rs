@@ -7,7 +7,7 @@ use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
 use crate::fresnel::{dielectric, f0_from_ior};
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
-use crate::{Material, Sample, Sampler, Throughput};
+use crate::{Material, Sample, Sampler};
 
 /// Computes the effective specular IOR as seen from outside the coat layer. OpenPBR Eq. (60).
 ///
@@ -117,13 +117,13 @@ impl SpecularReflection {
 }
 
 impl Lobe for SpecularReflection {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if !wo.is_in_same_hemisphere(&wi) {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         if (self.ior_ratio - 1.0).abs() < IOR_EPSILON {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let microfacet = Microfacet::new(self.roughness, self.roughness_anisotropy);
@@ -137,7 +137,7 @@ impl Lobe for SpecularReflection {
         if wo.dot(microfacet_normal) * wo.cos_theta() < 0.0
             || wi.dot(microfacet_normal) * wi.cos_theta() < 0.0
         {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let (brdf, _) = brdf_and_density(
@@ -151,7 +151,7 @@ impl Lobe for SpecularReflection {
             self.specular_color,
         );
 
-        Throughput::from_specular(brdf)
+        brdf
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {
@@ -190,7 +190,7 @@ impl Lobe for SpecularReflection {
 
         Some(Sample {
             lobe_type: LobeType::SpecularReflection,
-            throughput: Throughput::from_specular(brdf),
+            throughput: brdf,
             wi: rotation.inverse_rotate(wi),
             density,
         })

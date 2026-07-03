@@ -22,56 +22,16 @@ pub use metal::Metal;
 pub use specular_reflection::SpecularReflection;
 pub use specular_transmission::SpecularTransmission;
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Throughput {
-    pub diffuse: Vec3,
-    pub specular: Vec3,
-}
-
-impl Throughput {
-    pub const ZERO: Self = Self {
-        diffuse: Vec3::ZERO,
-        specular: Vec3::ZERO,
-    };
-
-    pub const ONE: Self = Self {
-        diffuse: Vec3::ONE,
-        specular: Vec3::ONE,
-    };
-
-    pub fn from_diffuse(diffuse: Vec3) -> Self {
-        Self {
-            diffuse,
-            specular: Vec3::ZERO,
-        }
-    }
-
-    pub fn from_specular(specular: Vec3) -> Self {
-        Self {
-            diffuse: Vec3::ZERO,
-            specular,
-        }
-    }
-
-    pub fn total(&self) -> Vec3 {
-        self.diffuse + self.specular
-    }
-
-    pub fn channel_total(&self, channel: usize) -> f32 {
-        self.diffuse[channel] + self.specular[channel]
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct Sample {
     pub wi: Vec3,
-    pub throughput: Throughput,
+    pub throughput: Vec3,
     pub density: f32,
     pub lobe_type: LobeType,
 }
 
 pub trait Lobe {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput;
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3;
     fn sample<S: Sampler>(&self, random: &mut S, wo: Vec3) -> Option<Sample>;
     fn density(&self, wo: Vec3, wi: Vec3) -> f32;
     fn estimate_directional_albedo(&self, wo: Vec3) -> Vec3;
@@ -88,8 +48,8 @@ pub enum LobeType {
 }
 
 impl LobeType {
-    /// All lobe types, ordered by their discriminant. Used to index into [`PerLobe`].
-    pub const ALL: [LobeType; 6] = [
+    /// All lobe types, ordered by their discriminant.
+    const ALL: [LobeType; 6] = [
         LobeType::Fuzz,
         LobeType::Coat,
         LobeType::Metal,

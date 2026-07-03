@@ -2,7 +2,7 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
 use crate::fresnel::metal;
 use crate::math::{LocalRotation, SphericalCoordinates};
@@ -55,9 +55,9 @@ impl Metal {
 }
 
 impl Lobe for Metal {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if !wo.is_in_upper_hemisphere() || !wi.is_in_upper_hemisphere() {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let microfacet = Microfacet::new(self.roughness, self.roughness_anisotropy);
@@ -71,7 +71,7 @@ impl Lobe for Metal {
 
         let (brdf, _) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
 
-        Throughput::from_specular(brdf)
+        brdf
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {
@@ -95,7 +95,7 @@ impl Lobe for Metal {
 
         Some(Sample {
             lobe_type: LobeType::Metal,
-            throughput: Throughput::from_specular(brdf),
+            throughput: brdf,
             wi: rotation.inverse_rotate(wi),
             density,
         })

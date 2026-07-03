@@ -9,7 +9,7 @@ use crate::{
 use glam::Vec3;
 use std::f32::consts::PI;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use super::{Lobe, LobeType, Sample};
 
 fn brdf_and_density(
     microfacet: &Microfacet,
@@ -22,11 +22,20 @@ fn brdf_and_density(
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
+/// The coat lobe.
+///
+/// This is essentially just a standard specular dielectric surface. Any tint must be applied
+/// after the fact.
 #[derive(Clone, Copy, Debug)]
 pub struct Coat {
+    /// The index of refraction.
     pub ior: f32,
+    /// The microfacet roughness.
     pub roughness: f32,
+    /// The anisotropy of the microfacets.
     pub roughness_anisotropy: f32,
+    /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
+    /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
 }
 
@@ -56,14 +65,14 @@ impl Coat {
 }
 
 impl Lobe for Coat {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if !wo.is_in_same_hemisphere(&wi) {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let ior = self.ior(wo);
         if (ior - 1.0).abs() < IOR_EPSILON {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let microfacet = Microfacet::new(self.roughness, self.roughness_anisotropy);
@@ -77,7 +86,7 @@ impl Lobe for Coat {
             ior,
         );
 
-        Throughput::from_specular(brdf)
+        brdf
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {
@@ -106,7 +115,7 @@ impl Lobe for Coat {
 
         Some(Sample {
             lobe_type: LobeType::Coat,
-            throughput: Throughput::from_specular(brdf),
+            throughput: brdf,
             wi: rotation.inverse_rotate(wi),
             density,
         })

@@ -2,7 +2,7 @@ use std::f32::consts::PI;
 
 use glam::{Vec2, Vec3};
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use super::{Lobe, LobeType, Sample};
 use crate::{Sampler, material::Material, math::SphericalCoordinates, sampling};
 
 /// # The Fuzz Lobe
@@ -34,9 +34,9 @@ fn phi(v: Vec3) -> f32 {
 }
 
 impl Lobe for Fuzz {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if !wi.is_in_upper_hemisphere() || !wo.is_in_upper_hemisphere() {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let wi_rotated = wi.rotate_axis(Vec3::Z, -phi(wo));
@@ -49,7 +49,7 @@ impl Lobe for Fuzz {
         let f1 = ltc(wi_rotated, coeffs_wo) * coeffs_wo[2] / wi.cos_theta();
         let f2 = ltc(wo_rotated, coeffs_wi) * coeffs_wi[2] / wo.cos_theta();
 
-        Throughput::from_diffuse((f1 * f2).sqrt() * self.color)
+        (f1 * f2).sqrt() * self.color
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {

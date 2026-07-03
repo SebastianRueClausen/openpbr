@@ -3,7 +3,7 @@
 //! albedo of exactly 1 at every view angle.
 
 use glam::Vec3;
-use openpbr::{material::Material, Bsdf};
+use openpbr::{Bsdf, material::Material};
 
 fn estimate_directional_albedo(material: &Material, cos_wo: f32, samples: usize) -> Vec3 {
     let wo = Vec3::new((1.0 - cos_wo * cos_wo).sqrt(), 0.0, cos_wo);
@@ -12,8 +12,8 @@ fn estimate_directional_albedo(material: &Material, cos_wo: f32, samples: usize)
 
     let mut sum = Vec3::ZERO;
     for _ in 0..samples {
-        if let Some(sample) = bsdf.sample(wo, &mut rng) {
-            sum += sample.throughput.total() * sample.wi.z.abs() / sample.density;
+        if let Some(sample) = bsdf.sample(&mut rng) {
+            sum += sample.throughput * sample.wi.z.abs() / sample.density;
         }
     }
 

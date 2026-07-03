@@ -6,7 +6,6 @@ use integrate::romberg::romberg_method;
 use rand::{RngExt, SeedableRng};
 use statrs::distribution::{ChiSquared, ContinuousCDF};
 
-use super::Throughput;
 use super::{Bsdf, Coat, Diffuse, Fuzz, Metal, SpecularReflection, SpecularTransmission};
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sample, lobes::Lobe};
@@ -176,9 +175,7 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
                 self.phi_integrate_dim,
                 |theta, phi| {
                     let wi = Vec3::from_spherical_coordinates(theta, phi);
-                    self.lobe.eval(wo, wi).channel_total(channel)
-                        * wi.cos_theta().abs()
-                        * wi.sin_theta()
+                    self.lobe.eval(wo, wi)[channel] * wi.cos_theta().abs() * wi.sin_theta()
                 },
             );
             assert!(
@@ -189,14 +186,11 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
     }
 }
 
-/// Relative error between two throughputs. Uses `total()` so it works for lobes returning
-/// specular throughput. Adds a small epsilon to avoid 0/0 when both sides are exactly zero
-/// (which would produce NaN and a spurious assertion failure).
-fn throughput_error(a: &Throughput, b: &Throughput) -> Vec3 {
-    let a = a.total();
-    let b = b.total();
+/// Relative error between two throughputs. Adds a small epsilon to avoid 0/0 when both sides are
+/// exactly zero (which would produce NaN and a spurious assertion failure).
+fn throughput_error(a: &Vec3, b: &Vec3) -> Vec3 {
     let denom = a.abs().max(b.abs()) + Vec3::splat(1e-7);
-    (a - b).abs() / denom
+    (*a - *b).abs() / denom
 }
 
 fn uniform_hemisphere(random: Vec2) -> Vec3 {

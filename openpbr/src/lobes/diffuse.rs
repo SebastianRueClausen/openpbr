@@ -2,7 +2,7 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use super::{Lobe, LobeType, Sample};
 use crate::Sampler;
 use crate::material::Material;
 use crate::math::SphericalCoordinates;
@@ -37,7 +37,7 @@ fn energy_compensated_oren_nayar(rho: Vec3, sigma: f32, wi: Vec3, wo: Vec3) -> V
             / f32::max(1e-7, 1.0 - average_albedo)
 }
 
-/// # The Diffuse Lobe
+/// The diffuse lobe.
 ///
 /// As by the OpenPBR specifications, this implements the energy-preserving Oren-Nayar model
 /// proposed in "EON: A practical energy-preserving rough diffuse BRDF" by Jamie Portsmouth,
@@ -60,17 +60,12 @@ impl From<&Material> for Diffuse {
 }
 
 impl Lobe for Diffuse {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if !wi.is_in_upper_hemisphere() || !wo.is_in_upper_hemisphere() {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
-        Throughput::from_diffuse(energy_compensated_oren_nayar(
-            self.color,
-            self.roughness,
-            wi,
-            wo,
-        ))
+        energy_compensated_oren_nayar(self.color, self.roughness, wi, wo)
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {

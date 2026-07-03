@@ -2,7 +2,7 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use super::{Lobe, LobeType, Sample, Throughput};
+use super::{Lobe, LobeType, Sample};
 use crate::consts::DENOM_TOLERANCE;
 use crate::fresnel::dielectric;
 use crate::math::{LocalRotation, SphericalCoordinates};
@@ -111,9 +111,9 @@ impl SpecularTransmission {
 }
 
 impl Lobe for SpecularTransmission {
-    fn eval(&self, wo: Vec3, wi: Vec3) -> Throughput {
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
         if wo.is_in_same_hemisphere(&wi) {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         }
 
         let ior = self.ior(wo);
@@ -123,7 +123,7 @@ impl Lobe for SpecularTransmission {
         let wi = rotation.rotate(wi);
 
         let Some(microfacet_normal) = microfacet_normal(wo, wi, ior) else {
-            return Throughput::ZERO;
+            return Vec3::ZERO;
         };
 
         let microfacet = Microfacet::new(self.roughness, self.roughness_anisotropy);
@@ -137,7 +137,7 @@ impl Lobe for SpecularTransmission {
             self.transmission_depth,
         );
 
-        Throughput::from_specular(btdf)
+        btdf
     }
 
     fn sample<S: Sampler>(&self, rng: &mut S, wo: Vec3) -> Option<Sample> {
@@ -168,7 +168,7 @@ impl Lobe for SpecularTransmission {
 
         Some(Sample {
             lobe_type: LobeType::SpecularTransmission,
-            throughput: Throughput::from_specular(btdf),
+            throughput: btdf,
             wi: rotation.inverse_rotate(wi),
             density,
         })

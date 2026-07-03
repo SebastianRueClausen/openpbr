@@ -167,19 +167,19 @@ fn next_bounce(
                     direction: light.direction,
                 };
                 if model.bvh.hit(&shadow_ray).is_none() {
-                    let (direct, _) = bsdf.eval(wo, wi_light);
-                    let nee = direct.total() * wi_light.z * light.radiance;
+                    let direct = bsdf.eval(wi_light);
+                    let nee = direct * wi_light.z * light.radiance;
                     path_state.accumulated += path_state.throughput * nee;
                 }
             }
             */
 
-            let Some(sample) = bsdf.sample(wo, rng) else {
+            let Some(sample) = bsdf.sample(rng) else {
                 return false;
             };
 
             let wi_world = basis.transform(sample.wi);
-            path_state.throughput *= sample.throughput.total() * sample.wi.z.abs() / sample.density;
+            path_state.throughput *= sample.throughput * sample.wi.z.abs() / sample.density;
             path_state.ray = Ray {
                 origin: position + wi_world.dot(normal).signum() * normal * 1e-4,
                 direction: wi_world,
