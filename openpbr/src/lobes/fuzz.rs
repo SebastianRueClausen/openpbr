@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use super::{Lobe, LobeType, Sample};
 use crate::{Sampler, material::Material, math::SphericalCoordinates, sampling};
 
-/// # The Fuzz Lobe
+/// The fuzz lobe.
 ///
 /// As recommended by the OpenPBR specification, and following the official reference
 /// implementation and the Adobe implementation, it's an implementation of the model proposed

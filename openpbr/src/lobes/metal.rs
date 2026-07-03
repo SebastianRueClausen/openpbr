@@ -21,14 +21,26 @@ fn brdf_and_density(
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
+/// The metal lobe.
+///
+/// It's a specular lobe with the F82 fresnel model. It takes `base_color` at normal incidence
+/// and `specular_color` at incident angles.
 #[derive(Clone, Copy, Debug)]
 pub struct Metal {
+    /// Weighs albedo at normal incidence.
     pub base_weight: f32,
+    /// The tint at normal incidence.
     pub base_color: Vec3,
+    /// Weighs albedo of the fresnel effect.
     pub specular_weight: f32,
+    /// Tints the specular highlights.
     pub specular_color: Vec3,
+    /// The roughness of the micrfacets.
     pub roughness: f32,
+    /// The anisoptropy of the microfacets.
     pub roughness_anisotropy: f32,
+    /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
+    /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
 }
 

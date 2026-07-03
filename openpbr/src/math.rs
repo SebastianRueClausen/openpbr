@@ -1,7 +1,7 @@
 use glam::Vec3;
 
-/// A rotation around the Z axis in the local shading frame.
-pub struct LocalRotation {
+/// A rotation around the normal in local space.
+pub(crate) struct LocalRotation {
     cos: f32,
     sin: f32,
 }
@@ -29,7 +29,16 @@ impl LocalRotation {
     }
 }
 
-// An orthonormal basis.
+/// An orthonormal basis of a tangent space of a surface position.
+///
+/// This can be use to map between local space and world space.
+///
+/// ```no_run
+/// let basis = SurfaceBasis::any_with_normal(normal);
+///
+/// let wo = basis.inverse_transform(wo_world);
+/// let bsdf = Bsdf::new(&material, wo);
+/// ```
 #[derive(Debug)]
 pub struct SurfaceBasis {
     pub normal: Vec3,
@@ -46,21 +55,18 @@ impl SurfaceBasis {
         }
     }
 
-    pub fn with_y_up(normal: Vec3) -> Self {
-        let tangent = Vec3::Y.cross(normal).normalize();
-        let bitangent = tangent.cross(normal).normalize();
-        Self::new(normal, tangent, bitangent)
-    }
-
+    /// Create a basis using [`Vec3::any_orthonormal_pair`] to define the tangent and bitangent.
     pub fn any_with_normal(normal: Vec3) -> Self {
         let (tangent, bitangent) = normal.any_orthonormal_pair();
         Self::new(normal, tangent, bitangent)
     }
 
+    /// Transform `local` to world space.
     pub fn transform(&self, local: Vec3) -> Vec3 {
         (self.tangent * local.x + self.bitangent * local.y + self.normal * local.z).normalize()
     }
 
+    /// Transform `world` to local space.
     pub fn inverse_transform(&self, world: Vec3) -> Vec3 {
         Vec3::new(
             world.dot(self.tangent),
@@ -70,8 +76,10 @@ impl SurfaceBasis {
     }
 }
 
-pub trait SphericalCoordinates {
+pub(crate) trait SphericalCoordinates {
+    #[allow(dead_code)]
     fn from_spherical_coordinates(theta: f32, phi: f32) -> Self;
+    #[allow(dead_code)]
     fn to_spherical_coordinates(&self) -> (f32, f32);
     fn cos_theta(&self) -> f32;
     fn cos_theta_squared(&self) -> f32 {

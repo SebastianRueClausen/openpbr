@@ -69,7 +69,7 @@ fn brdf_and_density(
     (brdf * specular_color, density)
 }
 
-/// # The Specular Reflection Lobe
+/// The specular reflection lobe.
 ///
 /// The lobe is more or less the standard PBR implementation of dielectric materials. However,
 /// because we don't model layers physically, we have to handle the possibility of a coat layer on
@@ -81,19 +81,21 @@ fn brdf_and_density(
 pub struct SpecularReflection {
     /// The IOR ratio across the specular interface.
     pub ior_ratio: f32,
-
     /// IOR of the medium directly above the specular surface, i.e. the coat layer.
     pub outer_ior: f32,
-
     /// Effective IOR for evaluating Fresnel, blending `specular_ior` toward `ior_ratio` as coat
     /// weight increases.
     ///
     /// In OpenPBR, it's computed as `specular_ior + coat_weight * (ior_ratio - specular_ior)`.
     pub fresnel_ior: f32,
-
+    /// The color of the specular highlights.
     pub specular_color: Vec3,
+    /// The roughness of the micrfacets.
     pub roughness: f32,
+    /// The anisoptropy of the microfacets.
     pub roughness_anisotropy: f32,
+    /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
+    /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
 }
 

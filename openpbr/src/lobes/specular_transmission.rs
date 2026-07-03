@@ -76,13 +76,24 @@ fn bsdf_and_density(
     (btdf * tint(transmission_color, transmission_depth), density)
 }
 
+/// The specular transmission lobe.
+///
+/// It's a standard specular transmission lobe as described by "Microfacet Models for Refraction
+/// through Rough Surfaces" by Bruce Walter, et al. (2007).
 #[derive(Clone, Copy, Debug)]
 pub struct SpecularTransmission {
     pub specular_ior: f32,
+    /// The tint of refracted light. Only relevant if `transmission_color != 0.0`.
     pub transmission_color: Vec3,
+    /// The depth that white light reaches before refracting. If it's zero, then the refracted
+    /// light is untinted. For any other values it's tinted by `transmission_color`.
     pub transmission_depth: f32,
+    /// The roughness of the micrfacets.
     pub roughness: f32,
+    /// The anisoptropy of the microfacets.
     pub roughness_anisotropy: f32,
+    /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
+    /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
 }
 
