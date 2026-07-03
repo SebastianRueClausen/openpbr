@@ -1,8 +1,3 @@
-use glam::Vec3;
-use std::ops::{Index, IndexMut};
-
-use crate::Sampler;
-
 pub mod bsdf;
 pub mod coat;
 pub mod diffuse;
@@ -13,6 +8,16 @@ pub mod specular_transmission;
 
 #[cfg(test)]
 mod test;
+
+use glam::Vec3;
+use std::ops::{Index, IndexMut};
+
+use crate::Sampler;
+
+pub use {
+    coat::Coat, diffuse::Diffuse, fuzz::Fuzz, metal::Metal,
+    specular_reflection::SpecularReflection, specular_transmission::SpecularTransmission,
+};
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Throughput {
@@ -91,10 +96,7 @@ impl LobeType {
     ];
 
     pub fn is_specular(&self) -> bool {
-        match self {
-            LobeType::Fuzz | LobeType::Diffuse => false,
-            _ => true,
-        }
+        !matches!(self, LobeType::Fuzz | LobeType::Diffuse)
     }
 }
 
@@ -110,8 +112,8 @@ impl<T> PerLobe<T> {
     }
 
     /// Build a map by calling `f` for each lobe type.
-    pub fn from_fn(mut f: impl FnMut(LobeType) -> T) -> Self {
-        Self(LobeType::ALL.map(|lobe| f(lobe)))
+    pub fn from_fn(f: impl FnMut(LobeType) -> T) -> Self {
+        Self(LobeType::ALL.map(f))
     }
 
     pub fn values(&self) -> impl Iterator<Item = &T> {

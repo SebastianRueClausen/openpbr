@@ -1,9 +1,9 @@
 use super::Model;
-use crate::{bvh::Ray, Progress};
+use crate::{Progress, bvh::Ray};
 use std::{f32::consts::PI, sync::Arc};
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use openpbr::{math::SurfaceBasis, Bsdf, Material};
+use openpbr::{Bsdf, Material, math::SurfaceBasis};
 use rand::RngExt;
 
 #[allow(dead_code)]
@@ -133,7 +133,7 @@ fn next_bounce(
 
     let base_index = hit.index * 3;
 
-    let i1 = model.obj.indices[base_index + 0] as usize;
+    let i1 = model.obj.indices[base_index] as usize;
     let i2 = model.obj.indices[base_index + 1] as usize;
     let i3 = model.obj.indices[base_index + 2] as usize;
 

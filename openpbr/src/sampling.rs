@@ -34,7 +34,7 @@ pub fn cosine_hemisphere_sample(random: Vec2) -> Vec3 {
     let x = r * theta.cos();
     let y = r * theta.sin();
     let z = f32::max(0.0, 1.0 - x * x - y * y).sqrt();
-    return Vec3::new(x, y, z);
+    Vec3::new(x, y, z)
 }
 
 pub fn cosine_hemisphere_density(normal_dot_scatter: f32) -> f32 {

@@ -130,6 +130,7 @@ fn ltc_coeffs(wo: Vec3, roughness: f32) -> Vec3 {
 
 const LTC_RESOLUTION: usize = 32;
 
+#[allow(clippy::approx_constant)]
 const LTC_VOLUME: [[Vec3; LTC_RESOLUTION]; LTC_RESOLUTION] = [
     [
         Vec3::new(0.01415, 0.00060, 0.00001),

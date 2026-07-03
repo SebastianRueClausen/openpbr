@@ -1,20 +1,20 @@
 use crate::{
+    Sampler,
     consts::DENOM_TOLERANCE,
     fresnel::{average_dielectric_fresnel, f0_from_ior, fresnel_dielectric},
     material::Material,
     math::SphericalCoordinates,
-    Sampler,
 };
 use glam::Vec3;
 
 use super::{
+    Lobe, LobeType, PerLobe, Sample, Throughput,
     coat::Coat,
     diffuse::Diffuse,
     fuzz::Fuzz,
     metal::Metal,
     specular_reflection::{self, SpecularReflection},
     specular_transmission::SpecularTransmission,
-    Lobe, LobeType, PerLobe, Sample, Throughput,
 };
 
 pub struct Bsdf {

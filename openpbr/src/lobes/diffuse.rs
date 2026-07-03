@@ -1,8 +1,8 @@
 use crate::{
+    Sampler,
     material::Material,
     math::SphericalCoordinates,
     sampling::{cosine_hemisphere_density, cosine_hemisphere_sample},
-    Sampler,
 };
 use glam::Vec3;
 use std::f32::consts::PI;
@@ -15,7 +15,7 @@ fn oren_nayar(cos_theta: f32, sigma_squared: f32) -> f32 {
     let s = (1.0 - cos_theta.powi(2)).sqrt();
     let g = s * (cos_theta.acos() - s * cos_theta)
         + (s / f32::max(1e-7, cos_theta)) * (1.0 - s.powi(3)) * 2.0 / 3.0;
-    return a + (b / PI) * g;
+    a + (b / PI) * g
 }
 
 fn energy_compensated_oren_nayar(rho: Vec3, sigma: f32, wi: Vec3, wo: Vec3) -> Vec3 {
@@ -33,9 +33,9 @@ fn energy_compensated_oren_nayar(rho: Vec3, sigma: f32, wi: Vec3, wo: Vec3) -> V
     let average_albedo = a + (2.0 / 3.0 - 64.0 / (45.0 * PI)) * b;
     let rho_ms =
         (rho * rho) * average_albedo / (Vec3::ONE - rho * f32::max(0.0, 1.0 - average_albedo));
-    return (rho / PI) * (a + b * s_over_t)
+    (rho / PI) * (a + b * s_over_t)
         + (rho_ms / PI) * f32::max(1e-7, 1.0 - on_o) * f32::max(1e-7, 1.0 - on_i)
-            / f32::max(1e-7, 1.0 - average_albedo);
+            / f32::max(1e-7, 1.0 - average_albedo)
 }
 
 /// # The Diffuse Lobe

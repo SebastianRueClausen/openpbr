@@ -482,7 +482,7 @@ impl egui_wgpu::CallbackTrait for SkyboxCallback {
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                &rgba.as_raw(),
+                rgba.as_raw(),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(width * 4),
@@ -703,7 +703,7 @@ impl Viewer {
             std::f32::consts::FRAC_PI_2 - 0.01,
         );
 
-        let camera = self.camera(&model, rect.width(), rect.height());
+        let camera = self.camera(model, rect.width(), rect.height());
 
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
@@ -1126,42 +1126,40 @@ impl eframe::App for Viewer {
                     });
                 });
 
-                if ui.button("Render").clicked() {
-                    if let Some(model) = self.model.clone() {
-                        let progress = Progress::default();
+                if ui.button("Render").clicked() && let Some(model) = self.model.clone() {
+                    let progress = Progress::default();
 
-                        let config = self.config.clone();
-                        let material = self.material.clone();
+                    let config = self.config.clone();
+                    let material = self.material.clone();
 
-                        let camera = self.camera(&model, config.width as f32, config.height as f32);
+                    let camera = self.camera(&model, config.width as f32, config.height as f32);
 
-                        let light = path_tracer::DirectionalLight {
-                            direction: light_direction(),
-                            radiance: Vec3::splat(0.5),
-                        };
+                    let light = path_tracer::DirectionalLight {
+                        direction: light_direction(),
+                        radiance: Vec3::splat(0.5),
+                    };
 
-                        let environment = Arc::clone(&self.environment.equirect);
+                    let environment = Arc::clone(&self.environment.equirect);
 
-                        self.renders.push(Render {
-                            config: config.clone(),
-                            material: material.clone(),
-                            content: RenderContent::InProgress {
-                                progress: progress.clone(),
-                                result: thread::spawn(move || {
-                                    path_tracer::path_trace(
-                                        config,
-                                        camera,
-                                        model,
-                                        material,
-                                        environment,
-                                        light,
-                                        progress,
-                                    )
-                                }),
-                            },
-                        });
-                    }
-                };
+                    self.renders.push(Render {
+                        config: config.clone(),
+                        material: material.clone(),
+                        content: RenderContent::InProgress {
+                            progress: progress.clone(),
+                            result: thread::spawn(move || {
+                                path_tracer::path_trace(
+                                    config,
+                                    camera,
+                                    model,
+                                    material,
+                                    environment,
+                                    light,
+                                    progress,
+                                )
+                            }),
+                        },
+                    });
+                }
             });
         });
 
@@ -1252,26 +1250,24 @@ impl eframe::App for Viewer {
                                 egui::Color32::WHITE,
                             );
 
-                            if let Some(pointer) = ui.pointer_interact_pos() {
-                                if image_rect.contains(pointer) {
-                                    let width = self.renders[index].config.width as u32;
-                                    let height = self.renders[index].config.height as u32;
+                            if let Some(pointer) = ui.pointer_interact_pos() && image_rect.contains(pointer) {
+                                let width = self.renders[index].config.width as u32;
+                                let height = self.renders[index].config.height as u32;
 
-                                    let position = (pointer - image_rect.min) / image_rect.size();
-                                    let x = ((width as f32 * position.x) as u32).min(width - 1);
-                                    let y = ((height as f32 * position.y) as u32).min(height - 1);
+                                let position = (pointer - image_rect.min) / image_rect.size();
+                                let x = ((width as f32 * position.x) as u32).min(width - 1);
+                                let y = ((height as f32 * position.y) as u32).min(height - 1);
 
-                                    if let Some(pixel) = raw.get_pixel_checked(x, y) {
-                                        show_pixel_inspector(
-                                            ui,
-                                            pointer,
-                                            image_rect,
-                                            egui::vec2(width as f32, height as f32),
-                                            x,
-                                            y,
-                                            *pixel,
-                                        );
-                                    }
+                                if let Some(pixel) = raw.get_pixel_checked(x, y) {
+                                    show_pixel_inspector(
+                                        ui,
+                                        pointer,
+                                        image_rect,
+                                        egui::vec2(width as f32, height as f32),
+                                        x,
+                                        y,
+                                        *pixel,
+                                    );
                                 }
                             }
                         }

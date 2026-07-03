@@ -1,10 +1,10 @@
 use crate::{
+    Sampler,
     consts::{DENOM_TOLERANCE, IOR_EPSILON},
     fresnel::{f0_from_ior, fresnel_dielectric},
     material::Material,
     math::{LocalRotation, SphericalCoordinates},
     microfacet::{self, Microfacet},
-    Sampler,
 };
 use glam::Vec3;
 use std::f32::consts::PI;

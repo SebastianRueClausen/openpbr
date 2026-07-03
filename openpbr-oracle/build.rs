@@ -21,10 +21,10 @@ fn main() {
 }
 
 fn find_glm() -> Option<String> {
-    if let Ok(dir) = std::env::var("GLM_INCLUDE_DIR") {
-        if std::path::Path::new(&format!("{dir}/glm/glm.hpp")).exists() {
-            return Some(dir);
-        }
+    if let Ok(dir) = std::env::var("GLM_INCLUDE_DIR")
+        && std::path::Path::new(&format!("{dir}/glm/glm.hpp")).exists()
+    {
+        return Some(dir);
     }
 
     if let Ok(prefix) = std::env::var("HOMEBREW_PREFIX") {
