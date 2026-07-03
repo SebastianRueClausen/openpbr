@@ -1,6 +1,6 @@
 use super::Model;
 use crate::{bvh::Ray, Progress};
-use std::sync::Arc;
+use std::{f32::consts::PI, sync::Arc};
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use openpbr::{math::SurfaceBasis, Bsdf, Material};
@@ -106,16 +106,28 @@ fn material_to_oracle_inputs(m: &Material) -> openpbr_oracle::ResolvedInputs {
     }
 }
 
+fn sample_equirectangular_in_direction(
+    image: &image::Rgb32FImage,
+    direction: Vec3,
+) -> image::Rgb<f32> {
+    let u = (direction.z.atan2(direction.x) + PI) / (2.0 * PI);
+    let v = (PI / 2.0 - direction.y.asin()) / PI;
+    image::imageops::sample_bilinear(image, u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)).unwrap()
+}
+
 fn next_bounce(
     path_state: &mut PathState,
     model: &Model,
     material: &Material,
+    environment: &image::Rgb32FImage,
     _light: &DirectionalLight,
     implementation: Implementation,
     rng: &mut impl rand::Rng,
 ) -> bool {
     let Some(hit) = model.bvh.hit(&path_state.ray) else {
-        path_state.accumulated += path_state.throughput;
+        let image::Rgb(radiance) =
+            sample_equirectangular_in_direction(environment, path_state.ray.direction);
+        path_state.accumulated += path_state.throughput * Vec3::from_array(radiance);
         return false;
     };
 
@@ -231,6 +243,7 @@ fn integrate_pixel(
     camera: &Camera,
     model: &Model,
     material: &Material,
+    environment: &image::Rgb32FImage,
     light: &DirectionalLight,
     rng: &mut impl rand::Rng,
 ) -> Vec3 {
@@ -249,6 +262,7 @@ fn integrate_pixel(
                 &mut path_state,
                 model,
                 material,
+                environment,
                 light,
                 config.implementation,
                 rng,
@@ -268,26 +282,34 @@ pub fn path_trace(
     camera: Camera,
     model: Arc<Model>,
     material: Material,
+    environment: Arc<image::Rgb32FImage>,
     light: DirectionalLight,
     progress: Progress,
-) -> Vec<Vec3> {
+) -> image::Rgb32FImage {
     let constants = Constants::new(&camera);
     let mut rng = rand::rng();
 
     let size = config.width * config.height;
-    let mut output = vec![Vec3::ZERO; size];
+    let mut processed = 0;
 
-    for y in 0..config.height {
-        for x in 0..config.width {
-            let offset = y * config.width + x;
-            output[offset] = integrate_pixel(
-                x as u32, y as u32, &config, &constants, &camera, &model, &material, &light,
+    image::Rgb32FImage::from_fn(config.width as u32, config.height as u32, |x, y| {
+        progress.set(processed as f32 / size as f32);
+        processed += 1;
+
+        image::Rgb::from(
+            integrate_pixel(
+                x,
+                y,
+                &config,
+                &constants,
+                &camera,
+                &model,
+                &material,
+                &environment,
+                &light,
                 &mut rng,
-            );
-
-            progress.set(offset as f32 / size as f32);
-        }
-    }
-
-    output
+            )
+            .to_array(),
+        )
+    })
 }

@@ -83,6 +83,27 @@ impl ModelGeometry {
     }
 }
 
+/// An equirectangular environment map, used for both the preview background and as the
+/// background radiance in path traced renders. `None` path means the default all-white map.
+#[derive(Clone)]
+struct Environment {
+    equirect: Arc<image::Rgb32FImage>,
+    path: Option<PathBuf>,
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        Self {
+            equirect: Arc::new(image::Rgb32FImage::from_pixel(
+                1,
+                1,
+                image::Rgb([1.0, 1.0, 1.0]),
+            )),
+            path: None,
+        }
+    }
+}
+
 struct Preview {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
@@ -179,6 +200,131 @@ impl Preview {
             bind_group,
             uniform_buffer,
             geometry: Mutex::new(None),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SkyboxUniforms {
+    inverse_view: [f32; 16],
+    inverse_proj: [f32; 16],
+}
+
+struct SkyboxTexture {
+    source: Arc<image::Rgb32FImage>,
+    bind_group: wgpu::BindGroup,
+}
+
+/// Renders the environment map as a background behind the model in the preview.
+struct Skybox {
+    pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniform_buffer: wgpu::Buffer,
+    texture: Mutex<Option<SkyboxTexture>>,
+}
+
+impl Skybox {
+    fn new(render_state: &egui_wgpu::RenderState) -> Self {
+        let device = &render_state.device;
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("skybox shader"),
+            source: wgpu::ShaderSource::Wgsl(SKYBOX_SHADER.into()),
+        });
+
+        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("skybox uniforms"),
+            size: std::mem::size_of::<SkyboxUniforms>() as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("skybox sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("skybox bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("skybox pipeline layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("skybox pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(render_state.target_format.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        Self {
+            pipeline,
+            bind_group_layout,
+            sampler,
+            uniform_buffer,
+            texture: Mutex::new(None),
         }
     }
 }
@@ -281,6 +427,123 @@ impl egui_wgpu::CallbackTrait for ModelCallback {
     }
 }
 
+struct SkyboxCallback {
+    equirect: Arc<image::Rgb32FImage>,
+    proj: Mat4,
+    view: Mat4,
+}
+
+impl egui_wgpu::CallbackTrait for SkyboxCallback {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        _egui_encoder: &mut wgpu::CommandEncoder,
+        resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let skybox: &Skybox = resources.get().unwrap();
+
+        let uniforms = SkyboxUniforms {
+            inverse_view: self.view.inverse().to_cols_array(),
+            inverse_proj: self.proj.inverse().to_cols_array(),
+        };
+        queue.write_buffer(&skybox.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+
+        let mut skybox_texture = skybox.texture.lock().unwrap();
+        let stale = skybox_texture
+            .as_ref()
+            .is_none_or(|gpu| !Arc::ptr_eq(&gpu.source, &self.equirect));
+        if stale {
+            let width = self.equirect.width();
+            let height = self.equirect.height();
+
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("environment texture"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+
+            let rgba = tonemap(&self.equirect);
+
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &rgba.as_raw(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("skybox bind group"),
+                layout: &skybox.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: skybox.uniform_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&skybox.sampler),
+                    },
+                ],
+            });
+
+            *skybox_texture = Some(SkyboxTexture {
+                source: Arc::clone(&self.equirect),
+                bind_group,
+            });
+        }
+
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        resources: &egui_wgpu::CallbackResources,
+    ) {
+        let skybox: &Skybox = resources.get().unwrap();
+
+        let gpu = skybox.texture.lock().unwrap();
+        let Some(gpu) = gpu.as_ref() else {
+            return;
+        };
+
+        render_pass.set_pipeline(&skybox.pipeline);
+        render_pass.set_bind_group(0, &gpu.bind_group, &[]);
+        render_pass.draw(0..3, 0..1);
+    }
+}
+
 #[derive(Clone, Default)]
 struct Progress {
     progress: Arc<Mutex<f32>>,
@@ -302,10 +565,10 @@ impl Progress {
 enum RenderContent {
     InProgress {
         progress: Progress,
-        result: JoinHandle<Vec<Vec3>>,
+        result: JoinHandle<image::Rgb32FImage>,
     },
     Done {
-        raw: Vec<Vec3>,
+        raw: image::Rgb32FImage,
         image: Option<egui::TextureHandle>,
     },
 }
@@ -324,9 +587,11 @@ enum Window {
 
 struct Viewer {
     file_dialog: FileDialog,
+    env_file_dialog: FileDialog,
     error: Option<String>,
     model: Option<Arc<Model>>,
     material: openpbr::Material,
+    environment: Environment,
     config: path_tracer::Config,
     renders: Vec<Render>,
     window: Window,
@@ -343,11 +608,12 @@ impl Viewer {
             .as_ref()
             .expect("the wgpu backend must be enabled");
         let preview = Preview::new(render_state);
-        render_state
-            .renderer
-            .write()
-            .callback_resources
-            .insert(preview);
+        let skybox = Skybox::new(render_state);
+        {
+            let mut resources = render_state.renderer.write();
+            resources.callback_resources.insert(preview);
+            resources.callback_resources.insert(skybox);
+        }
 
         let config = path_tracer::Config {
             width: 512,
@@ -359,7 +625,9 @@ impl Viewer {
 
         Self {
             file_dialog: FileDialog::new(),
+            env_file_dialog: FileDialog::new(),
             material: openpbr::Material::default(),
+            environment: Environment::default(),
             renders: Vec::new(),
             window: Window::Preview,
             error: None,
@@ -407,7 +675,7 @@ impl Viewer {
             let old = std::mem::replace(
                 &mut render.content,
                 RenderContent::Done {
-                    raw: Vec::new(),
+                    raw: image::Rgb32FImage::default(),
                     image: None,
                 },
             );
@@ -439,6 +707,15 @@ impl Viewer {
 
         ui.painter().add(egui_wgpu::Callback::new_paint_callback(
             rect,
+            SkyboxCallback {
+                equirect: Arc::clone(&self.environment.equirect),
+                proj: camera.proj,
+                view: camera.view,
+            },
+        ));
+
+        ui.painter().add(egui_wgpu::Callback::new_paint_callback(
+            rect,
             ModelCallback {
                 model: Arc::clone(model),
                 proj: camera.proj,
@@ -448,14 +725,13 @@ impl Viewer {
     }
 }
 
-fn tonemap_to_texture(
-    ctx: &egui::Context,
-    raw: &[Vec3],
-    config: &path_tracer::Config,
-) -> egui::TextureHandle {
-    let pixels: Vec<u8> = raw
-        .iter()
-        .flat_map(|&color| {
+fn tonemap(raw: &image::Rgb32FImage) -> image::RgbaImage {
+    let (width, height) = raw.dimensions();
+    let pixels: Vec<_> = raw
+        .pixels()
+        .flat_map(|&image::Rgb(color)| {
+            let color = Vec3::from_array(color);
+
             // Reinhard tone mapping then gamma correction.
             let mapped = color / (color + Vec3::ONE);
             let gamma = Vec3::new(
@@ -463,15 +739,25 @@ fn tonemap_to_texture(
                 mapped.y.powf(1.0 / 2.2),
                 mapped.z.powf(1.0 / 2.2),
             );
+
             let r = (gamma.x.clamp(0.0, 1.0) * 255.0) as u8;
             let g = (gamma.y.clamp(0.0, 1.0) * 255.0) as u8;
             let b = (gamma.z.clamp(0.0, 1.0) * 255.0) as u8;
+
             [r, g, b, 255u8]
         })
         .collect();
+    image::RgbaImage::from_raw(width, height, pixels).expect("failed to tonemap image")
+}
 
+fn tonemap_to_texture(
+    ctx: &egui::Context,
+    raw: &image::Rgb32FImage,
+    config: &path_tracer::Config,
+) -> egui::TextureHandle {
+    let pixels = tonemap(raw);
     let color_image =
-        egui::ColorImage::from_rgba_unmultiplied([config.width, config.height], &pixels);
+        egui::ColorImage::from_rgba_unmultiplied([config.width, config.height], pixels.as_raw());
 
     let id = TEXTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
     ctx.load_texture(
@@ -486,9 +772,9 @@ fn show_pixel_inspector(
     pointer: egui::Pos2,
     image_rect: egui::Rect,
     image_size: egui::Vec2,
-    col: usize,
-    row: usize,
-    pixel: Vec3,
+    col: u32,
+    row: u32,
+    pixel: image::Rgb<f32>,
 ) {
     let painter = ui.painter();
 
@@ -510,9 +796,9 @@ fn show_pixel_inspector(
     );
 
     let gamma = Vec3::new(
-        pixel.x.powf(1.0 / 2.2),
-        pixel.y.powf(1.0 / 2.2),
-        pixel.z.powf(1.0 / 2.2),
+        pixel[0].powf(1.0 / 2.2),
+        pixel[1].powf(1.0 / 2.2),
+        pixel[2].powf(1.0 / 2.2),
     );
     let srgb = egui::Color32::from_rgb(
         (gamma.x.clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -527,7 +813,7 @@ fn show_pixel_inspector(
 
     let lines = [
         format!("x {col}, y {row}"),
-        format!("hdr {:.3} {:.3} {:.3}", pixel.x, pixel.y, pixel.z),
+        format!("hdr {:.3} {:.3} {:.3}", pixel[0], pixel[1], pixel[2]),
         format!("srgb #{:02x}{:02x}{:02x}", srgb.r(), srgb.g(), srgb.b()),
     ];
 
@@ -663,7 +949,7 @@ fn main() -> eframe::Result {
     };
 
     eframe::run_native(
-        "My egui App",
+        "Viewer",
         options,
         Box::new(|cc| Ok(Box::new(Viewer::new(cc)))),
     )
@@ -698,6 +984,45 @@ impl eframe::App for Viewer {
 
             if let Some(error) = &self.error {
                 ui.label(format!("Failed to load obj: {error}"));
+            }
+
+            ui.add_space(spacing);
+            ui.separator();
+            ui.add_space(spacing);
+
+            ui.horizontal(|ui| {
+                if ui.button("Load Environment Map").clicked() {
+                    self.error = None;
+                    self.env_file_dialog.pick_file();
+                }
+                if ui.button("Reset to White").clicked() {
+                    self.environment = Environment::default();
+                }
+            });
+
+            let env_label = self
+                .environment
+                .path
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Default (white)".to_string());
+            ui.label(format!("Environment: {env_label}"));
+
+            self.env_file_dialog.update(ui.ctx());
+
+            if let Some(path) = self.env_file_dialog.take_picked() {
+                let path = path.to_path_buf();
+
+                match image::open(&path) {
+                    Ok(image) => {
+                        self.environment = Environment {
+                            equirect: Arc::new(image.into_rgb32f()),
+                            path: Some(path),
+                        };
+                    }
+                    Err(err) => self.error = Some(err.to_string()),
+                }
             }
 
             ui.add_space(spacing);
@@ -822,6 +1147,8 @@ impl eframe::App for Viewer {
                             radiance: Vec3::splat(0.5),
                         };
 
+                        let environment = Arc::clone(&self.environment.equirect);
+
                         self.renders.push(Render {
                             config: config.clone(),
                             material: material.clone(),
@@ -829,7 +1156,13 @@ impl eframe::App for Viewer {
                                 progress: progress.clone(),
                                 result: thread::spawn(move || {
                                     path_tracer::path_trace(
-                                        config, camera, model, material, light, progress,
+                                        config,
+                                        camera,
+                                        model,
+                                        material,
+                                        environment,
+                                        light,
+                                        progress,
                                     )
                                 }),
                             },
@@ -928,22 +1261,21 @@ impl eframe::App for Viewer {
 
                             if let Some(pointer) = ui.pointer_interact_pos() {
                                 if image_rect.contains(pointer) {
-                                    let width = self.renders[index].config.width;
-                                    let height = self.renders[index].config.height;
+                                    let width = self.renders[index].config.width as u32;
+                                    let height = self.renders[index].config.height as u32;
 
                                     let position = (pointer - image_rect.min) / image_rect.size();
-                                    let col = ((width as f32 * position.x) as usize).min(width - 1);
-                                    let row =
-                                        ((height as f32 * position.y) as usize).min(height - 1);
+                                    let x = ((width as f32 * position.x) as u32).min(width - 1);
+                                    let y = ((height as f32 * position.y) as u32).min(height - 1);
 
-                                    if let Some(pixel) = raw.get(row * width + col) {
+                                    if let Some(pixel) = raw.get_pixel_checked(x, y) {
                                         show_pixel_inspector(
                                             ui,
                                             pointer,
                                             image_rect,
                                             egui::vec2(width as f32, height as f32),
-                                            col,
-                                            row,
+                                            x,
+                                            y,
                                             *pixel,
                                         );
                                     }
@@ -956,6 +1288,54 @@ impl eframe::App for Viewer {
         }
     }
 }
+
+const SKYBOX_SHADER: &str = r#"
+struct Uniforms {
+    inverse_view: mat4x4<f32>,
+    inverse_proj: mat4x4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@group(0) @binding(1) var env_texture: texture_2d<f32>;
+@group(0) @binding(2) var env_sampler: sampler;
+
+struct VertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+// A fullscreen triangle, so no vertex buffer is needed.
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+
+    var out: VertexOutput;
+    out.ndc = positions[index];
+    // Placed at the far plane so opaque geometry always draws over it.
+    out.clip_position = vec4<f32>(out.ndc, 1.0, 1.0);
+    return out;
+}
+
+const PI: f32 = 3.14159265358979323846;
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Reconstructs the world space view ray, mirroring the CPU-side path tracer's camera_ray.
+    let view_space_point = uniforms.inverse_proj * vec4<f32>(in.ndc.x, in.ndc.y, 1.0, 1.0);
+    let direction = normalize((uniforms.inverse_view * vec4<f32>(view_space_point.xyz, 0.0)).xyz);
+
+    // Mirrors direction_to_equirectangular_coordinates in environment.rs.
+    let u = (atan2(direction.z, direction.x) + PI) / (2.0 * PI);
+    let v = (PI / 2.0 - asin(clamp(direction.y, -1.0, 1.0))) / PI;
+
+    let color = textureSampleLevel(env_texture, env_sampler, vec2<f32>(u, v), 0.0).rgb;
+    return vec4<f32>(color, 1.0);
+}
+"#;
 
 const SHADER: &str = r#"
 struct Uniforms {

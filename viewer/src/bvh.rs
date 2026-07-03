@@ -103,6 +103,7 @@ pub struct Ray {
 
 pub struct Hit {
     /// Distance along the ray.
+    #[allow(dead_code)]
     pub t: f32,
     /// Barycentric coordinates of the hit point (w = 1 - u - v).
     pub u: f32,
