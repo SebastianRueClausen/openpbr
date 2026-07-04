@@ -14,18 +14,29 @@ pub fn dielectric(ior: f32, cos_theta_i: f32) -> f32 {
     0.5 * (per.powi(2) + par.powi(2))
 }
 
-/// Normal-incidence reflectance (F0) from an IOR ratio (n_t/n_i).
+/// Normal-incidence reflectance (F0) from an IOR ratio (n_t/n_i). OpenPBR Eq. (25).
 pub fn f0_from_ior(ior: f32) -> f32 {
     ((1.0 - ior) / (1.0 + ior)).powi(2)
 }
 
-fn dieletric_factor(ior: f32) -> f32 {
-    // OpenPBR Eq. (102)
-    ((10893.0 * ior - 1438.2) / (-774.4 * ior.powi(2) + 10212.0 * ior + 1.0)).ln()
+/// Cosine of the angle after refraction through a medium of index `outer_ior` sitting directly
+/// above an interface. OpenPBR Eq. (75).
+///
+/// When a lobe sits below a coat, light must first refract through the coat, so the interface
+/// actually sees a shallower angle than the geometric one. Evaluating Fresnel at this corrected
+/// cosine accounts for that without modelling the coat as a separate scattering event. With no
+/// medium above (`outer_ior == 1.0`) this is the identity.
+pub fn refracted_cos_theta(cos_theta: f32, outer_ior: f32) -> f32 {
+    (1.0 - (1.0 - cos_theta.powi(2)) / outer_ior.powi(2)).sqrt()
 }
 
 /// Cosine-weighted hemispherical average of the dielectric Fresnel reflectance.
 pub fn average_dielectric(ior: f32) -> f32 {
+    fn dieletric_factor(ior: f32) -> f32 {
+        // OpenPBR Eq. (102)
+        ((10893.0 * ior - 1438.2) / (-774.4 * ior.powi(2) + 10212.0 * ior + 1.0)).ln()
+    }
+
     if ior > 1.0 {
         dieletric_factor(ior)
     } else if ior < 1.0 {

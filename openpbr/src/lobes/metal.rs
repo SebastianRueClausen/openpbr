@@ -3,11 +3,11 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
+use crate::Sampler;
 use crate::consts::DENSITY_EPSILON;
 use crate::fresnel;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
-use crate::{Material, Sampler};
 
 fn brdf_and_density(
     microfacet: &Microfacet,
@@ -16,8 +16,10 @@ fn brdf_and_density(
     wi: Vec3,
     f0: Vec3,
     tint: Vec3,
+    outer_ior: f32,
 ) -> (Vec3, f32) {
-    let fresnel = fresnel::metal(wo.dot(microfacet_normal).abs(), f0, tint);
+    let cos_theta = fresnel::refracted_cos_theta(wo.dot(microfacet_normal).abs(), outer_ior);
+    let fresnel = fresnel::metal(cos_theta, f0, tint);
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -25,6 +27,9 @@ fn brdf_and_density(
 ///
 /// It's a specular lobe with the F82 fresnel model. It takes `base_color` at normal incidence
 /// and `specular_color` at incident angles.
+///
+/// Like the other base lobes, it may sit below a coat. Rather than model the coat as a separate
+/// scattering event, the coat's refraction is folded into `outer_ior`.
 #[derive(Clone, Copy, Debug)]
 pub struct Metal {
     /// Weighs albedo at normal incidence.
@@ -35,6 +40,8 @@ pub struct Metal {
     pub specular_weight: f32,
     /// Tints the specular highlights.
     pub specular_color: Vec3,
+    /// IOR of the medium directly above the metal, or `1.0` if nothing sits above it.
+    pub outer_ior: f32,
     /// The roughness of the micrfacets.
     pub roughness: f32,
     /// The anisoptropy of the microfacets.
@@ -42,20 +49,6 @@ pub struct Metal {
     /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
     /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
-}
-
-impl From<&Material> for Metal {
-    fn from(m: &Material) -> Self {
-        Self {
-            base_weight: m.base_weight,
-            base_color: m.base_color,
-            specular_weight: m.specular_weight,
-            specular_color: m.specular_color,
-            roughness: m.specular_roughness,
-            roughness_anisotropy: m.specular_roughness_anisotropy,
-            rotation: m.specular_rotation,
-        }
-    }
 }
 
 impl Metal {
@@ -81,7 +74,15 @@ impl Lobe for Metal {
         let microfacet_normal = (wo + wi).normalize();
         let (f0, tint) = self.f0_tint();
 
-        let (brdf, _) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (brdf, _) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            self.outer_ior,
+        );
 
         brdf
     }
@@ -103,7 +104,15 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        let (brdf, density) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (brdf, density) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            self.outer_ior,
+        );
 
         Some(Sample {
             lobe_type: LobeType::Metal,
@@ -126,7 +135,15 @@ impl Lobe for Metal {
 
         let microfacet_normal = (wo + wi).normalize();
         let (f0, tint) = self.f0_tint();
-        let (_, density) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (_, density) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            self.outer_ior,
+        );
 
         density
     }
@@ -137,6 +154,7 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        fresnel::metal(wo.cos_theta().abs(), f0, tint)
+        let cos_theta = fresnel::refracted_cos_theta(wo.cos_theta().abs(), self.outer_ior);
+        fresnel::metal(cos_theta, f0, tint)
     }
 }

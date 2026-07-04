@@ -6,7 +6,7 @@ use super::{
 };
 use crate::consts::DENOM_TOLERANCE;
 use crate::fresnel::{average_dielectric, dielectric, f0_from_ior};
-use crate::lobes::specular_reflection;
+use crate::lobes::layering;
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sampler};
 
@@ -84,10 +84,10 @@ impl Bsdf {
     pub fn new(material: &Material, wo: Vec3) -> Self {
         let fuzz = Fuzz::from(material);
         let coat = Coat::from(material);
-        let metal = Metal::from(material);
-        let spec_refl = SpecularReflection::from(material);
-        let spec_trans = SpecularTransmission::from(material);
-        let diffuse = Diffuse::from(material);
+        let metal = layering::metal(material);
+        let spec_refl = layering::specular_reflection(material);
+        let spec_trans = layering::specular_transmission(material);
+        let diffuse = layering::diffuse(material);
 
         let (weights, probs) = compute_weights(
             material,
@@ -200,8 +200,8 @@ impl Bsdf {
 }
 
 impl Lobe for Bsdf {
-    fn eval(&self, _wo: Vec3, wi: Vec3) -> Vec3 {
-        let (_, throughput) = self.eval_lobes(self.wo, wi, None);
+    fn eval(&self, wo: Vec3, wi: Vec3) -> Vec3 {
+        let (_, throughput) = self.eval_lobes(wo, wi, None);
         throughput
     }
 
@@ -308,7 +308,7 @@ fn compute_weights(
     let mut base_darkening = Vec3::ONE;
     if material.coat_weight > 0.0 && material.coat_darkening > 0.0 {
         // Adjusted specular IOR through the coat, OpenPBR Eq. (60).
-        let adjusted_ior = specular_reflection::effective_specular_ior(
+        let adjusted_ior = layering::effective_specular_ior(
             material.specular_ior,
             material.coat_ior,
             material.coat_weight,

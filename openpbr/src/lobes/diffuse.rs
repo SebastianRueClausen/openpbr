@@ -4,7 +4,6 @@ use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
 use crate::Sampler;
-use crate::material::Material;
 use crate::math::SphericalCoordinates;
 use crate::sampling::{cosine_hemisphere_density, cosine_hemisphere_sample};
 
@@ -47,16 +46,6 @@ pub struct Diffuse {
     pub weight: f32,
     pub color: Vec3,
     pub roughness: f32,
-}
-
-impl From<&Material> for Diffuse {
-    fn from(m: &Material) -> Self {
-        Self {
-            weight: m.base_weight,
-            color: m.base_color,
-            roughness: m.base_diffuse_roughness,
-        }
-    }
 }
 
 impl Lobe for Diffuse {

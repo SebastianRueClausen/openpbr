@@ -3,11 +3,12 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
+use crate::Sampler;
 use crate::consts::DENOM_TOLERANCE;
 use crate::fresnel;
+use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
-use crate::{Material, Sampler};
 
 fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
     if transmission_depth == 0.0 {
@@ -80,9 +81,16 @@ fn bsdf_and_density(
 ///
 /// It's a standard specular transmission lobe as described by "Microfacet Models for Refraction
 /// through Rough Surfaces" by Bruce Walter, et al. (2007).
+///
+/// This scatters at the same physical [`DielectricInterface`] as [`super::SpecularReflection`], so
+/// when a coat sits above it the interface's index is the coat-adjusted *effective* IOR (OpenPBR
+/// Eq. 60) rather than the raw material IOR — keeping refraction consistent with the reflection off
+/// the same surface. The coupling is resolved in [`crate::lobes::layering`]; the lobe itself is
+/// coat-agnostic.
 #[derive(Clone, Copy, Debug)]
 pub struct SpecularTransmission {
-    pub specular_ior: f32,
+    /// The dielectric interface this lobe refracts through, shared with the reflection lobe.
+    pub interface: DielectricInterface,
     /// The tint of refracted light. Only relevant if `transmission_color != 0.0`.
     pub transmission_color: Vec3,
     /// The depth that white light reaches before refracting. If it's zero, then the refracted
@@ -97,27 +105,11 @@ pub struct SpecularTransmission {
     pub rotation: f32,
 }
 
-impl From<&Material> for SpecularTransmission {
-    fn from(m: &Material) -> Self {
-        Self {
-            specular_ior: m.specular_ior,
-            transmission_color: m.transmission_color,
-            transmission_depth: m.transmission_depth,
-            roughness: m.specular_roughness,
-            roughness_anisotropy: m.specular_roughness_anisotropy,
-            rotation: m.specular_rotation,
-        }
-    }
-}
-
 impl SpecularTransmission {
-    // Compute the index of refraction based on the whether the ray is entering or leaving surface.
+    // Index of refraction (n_i / n_t) for the refraction routines, depending on whether the ray is
+    // entering or leaving the surface.
     fn ior(&self, wo: Vec3) -> f32 {
-        if wo.is_in_upper_hemisphere() {
-            1.0 / self.specular_ior
-        } else {
-            self.specular_ior
-        }
+        1.0 / self.interface.relative_ior(wo.is_in_upper_hemisphere())
     }
 }
 

@@ -2,6 +2,7 @@ pub mod bsdf;
 pub mod coat;
 pub mod diffuse;
 pub mod fuzz;
+pub mod layering;
 pub mod metal;
 pub mod specular_reflection;
 pub mod specular_transmission;
