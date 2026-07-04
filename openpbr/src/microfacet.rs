@@ -92,7 +92,7 @@ pub fn torrance_sparrow(
     let wo_dot_wm = wo.dot(microfacet_normal);
     let d = microfacet.distribution(microfacet_normal);
     let visible_normals =
-        d * microfacet.masking(wo) * wo_dot_wm.max(0.0) / wo.cos_theta().max(DENOM_TOLERANCE);
+        d * microfacet.masking(wo) * wo_dot_wm.max(0.0) / wo.cos_theta().abs().max(DENOM_TOLERANCE);
     let jacobian = 1.0 / (4.0 * wo_dot_wm).abs().max(DENOM_TOLERANCE);
     let density = visible_normals * jacobian;
     let brdf = fresnel * d * microfacet.visibility(wo, wi)
