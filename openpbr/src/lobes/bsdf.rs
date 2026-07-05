@@ -1,9 +1,6 @@
 use glam::Vec3;
 
-use super::{
-    Coat, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample, SpecularReflection,
-    SpecularTransmission,
-};
+use super::{Coat, Dielectric, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample};
 use crate::consts::DENOM_TOLERANCE;
 use crate::ior::Ior;
 use crate::lobes::layering::DielectricInterface;
@@ -14,7 +11,7 @@ use crate::{Material, Sampler};
 ///
 /// ## For those who know what a BSDF is
 /// The directions are in local space. The cosine factor is not applied. All calculations are done
-/// with `f32`s.
+/// with `f32`.
 ///
 /// ## For those who want to know what a BSDF is
 /// A BSDF describes how light interacts on a surface. There're essentially two things that can
@@ -72,8 +69,7 @@ pub struct Bsdf {
     fuzz: Fuzz,
     coat: Coat,
     metal: Metal,
-    spec_refl: SpecularReflection,
-    spec_trans: SpecularTransmission,
+    dielectric: Dielectric,
     diffuse: Diffuse,
     weights: PerLobe<Vec3>,
     probs: PerLobe<f32>,
@@ -86,27 +82,17 @@ impl Bsdf {
         let fuzz = Fuzz::from(material);
         let coat = Coat::from(material);
         let metal = Metal::from(material);
-        let spec_refl = SpecularReflection::from(material);
-        let spec_trans = SpecularTransmission::from(material);
+        let dielectric = Dielectric::from(material);
         let diffuse = Diffuse::from(material);
 
-        let (weights, probs) = compute_weights(
-            material,
-            wo,
-            &fuzz,
-            &coat,
-            &metal,
-            &spec_refl,
-            &spec_trans,
-            &diffuse,
-        );
+        let (weights, probs) =
+            compute_weights(material, wo, &fuzz, &coat, &metal, &dielectric, &diffuse);
 
         Self {
             fuzz,
             coat,
             metal,
-            spec_refl,
-            spec_trans,
+            dielectric,
             diffuse,
             weights,
             probs,
@@ -180,8 +166,7 @@ impl Bsdf {
             eval!(LobeType::Fuzz, self.fuzz),
             eval!(LobeType::Coat, self.coat),
             eval!(LobeType::Metal, self.metal),
-            eval!(LobeType::SpecularReflection, self.spec_refl),
-            eval!(LobeType::SpecularTransmission, self.spec_trans),
+            eval!(LobeType::Dielectric, self.dielectric),
             eval!(LobeType::Diffuse, self.diffuse),
         ]);
 
@@ -193,8 +178,7 @@ impl Bsdf {
             LobeType::Fuzz => self.fuzz.sample(random, wo),
             LobeType::Coat => self.coat.sample(random, wo),
             LobeType::Metal => self.metal.sample(random, wo),
-            LobeType::SpecularReflection => self.spec_refl.sample(random, wo),
-            LobeType::SpecularTransmission => self.spec_trans.sample(random, wo),
+            LobeType::Dielectric => self.dielectric.sample(random, wo),
             LobeType::Diffuse => self.diffuse.sample(random, wo),
         }
     }
@@ -220,8 +204,7 @@ impl Lobe for Bsdf {
             self.fuzz.estimate_directional_albedo(wo),
             self.coat.estimate_directional_albedo(wo),
             self.metal.estimate_directional_albedo(wo),
-            self.spec_refl.estimate_directional_albedo(wo),
-            self.spec_trans.estimate_directional_albedo(wo),
+            self.dielectric.estimate_directional_albedo(wo),
             self.diffuse.estimate_directional_albedo(wo),
         ]);
         albedos
@@ -242,8 +225,7 @@ fn albedos(
     fuzz: &Fuzz,
     coat: &Coat,
     metal: &Metal,
-    spec_refl: &SpecularReflection,
-    spec_trans: &SpecularTransmission,
+    dielectric: &Dielectric,
     diffuse: &Diffuse,
 ) -> PerLobe<Vec3> {
     let fully_metallic = material.base_metalness == 1.0;
@@ -266,12 +248,7 @@ fn albedos(
             Vec3::ZERO
         },
         if !fully_metallic {
-            spec_refl.estimate_directional_albedo(wo)
-        } else {
-            Vec3::ZERO
-        },
-        if !fully_metallic && material.transmission_weight > 0.0 {
-            spec_trans.estimate_directional_albedo(wo)
+            dielectric.estimate_directional_albedo(wo)
         } else {
             Vec3::ZERO
         },
@@ -289,13 +266,10 @@ fn compute_weights(
     fuzz: &Fuzz,
     coat: &Coat,
     metal: &Metal,
-    spec_refl: &SpecularReflection,
-    spec_trans: &SpecularTransmission,
+    dielectric: &Dielectric,
     diffuse: &Diffuse,
 ) -> (PerLobe<Vec3>, PerLobe<f32>) {
-    let albedos = albedos(
-        material, wo, fuzz, coat, metal, spec_refl, spec_trans, diffuse,
-    );
+    let albedos = albedos(material, wo, fuzz, coat, metal, dielectric, diffuse);
 
     let mut weights: PerLobe<Vec3> = PerLobe::from_fn(|_| Vec3::ZERO);
 
@@ -306,7 +280,8 @@ fn compute_weights(
     weights[LobeType::Coat] = coated_base_weight * material.coat_weight;
 
     // OpenPBR Eq. (65–71): coat darkening of the base.
-    let mut base_darkening = Vec3::ONE;
+    let mut base_weight = coated_base_weight;
+
     if material.coat_weight > 0.0 && material.coat_darkening > 0.0 {
         let coat_base_interface = DielectricInterface::new(material);
         let coat_ior = Ior(material.coat_ior);
@@ -320,10 +295,11 @@ fn compute_weights(
         // Internal reflections for a smooth specular base.
         let internal_specular = coat_ior.reflectance(wo.cos_theta().abs());
 
+        let f0 = coat_base_interface.ior.f0();
+
         // OpenPBR Eq. (69).
         // Estimate the roughness of the dielectric base.
-        let fresnel_weight =
-            (material.specular_weight * coat_base_interface.ior.f0()).clamp(0.0, 1.0);
+        let fresnel_weight = (material.specular_weight * f0).clamp(0.0, 1.0);
         let dielectric_roughness = lerp(1.0, material.specular_roughness, fresnel_weight);
 
         let metal_roughness = material.specular_roughness;
@@ -342,38 +318,35 @@ fn compute_weights(
 
         // OpenPBR Eq. (64).
         // The darkening factor of the substrate based on the coat.
-        let dielectric_base_albedo = albedos[LobeType::Diffuse].lerp(
-            albedos[LobeType::SpecularTransmission],
-            material.transmission_weight,
-        );
-        let base_albedo =
-            dielectric_base_albedo.lerp(albedos[LobeType::Metal], material.base_metalness);
-        let denom = (Vec3::ONE - base_albedo * internal).max(Vec3::splat(DENOM_TOLERANCE));
+
+        let base_color = material.base_color * material.base_weight;
+        let metal_albedo = base_color * material.specular_weight;
+        let dielectric_albedo =
+            base_color.lerp(Vec3::ONE - Vec3::splat(f0), material.transmission_weight);
+        let base_albedo = dielectric_albedo.lerp(metal_albedo, material.base_metalness);
+
+        let denom = (Vec3::ONE - base_albedo * internal * material.coat_color)
+            .max(Vec3::splat(DENOM_TOLERANCE));
         let darkening_factor = Vec3::splat(1.0 - internal) / denom;
 
         // OpenPBR Eq. (70).
-        base_darkening = Vec3::ONE.lerp(
-            darkening_factor,
-            material.coat_weight * material.coat_darkening,
-        );
-    }
+        let base_darkening = Vec3::ONE.lerp(darkening_factor, material.coat_darkening);
 
-    let base_weight = coated_base_weight
-        * Vec3::ONE.lerp(
-            base_darkening * material.coat_color * (Vec3::ONE - albedos[LobeType::Coat]),
-            material.coat_weight,
-        );
+        base_weight = coated_base_weight
+            * Vec3::ONE.lerp(
+                base_darkening * material.coat_color * (Vec3::ONE - albedos[LobeType::Coat]),
+                material.coat_weight,
+            );
+    }
 
     weights[LobeType::Metal] = base_weight * material.base_metalness;
 
     let dielectric_base_weight = base_weight * (1.0 - material.base_metalness);
-    weights[LobeType::SpecularReflection] =
-        dielectric_base_weight * material.specular_color * material.specular_weight;
-    weights[LobeType::SpecularTransmission] = dielectric_base_weight * material.transmission_weight;
+    weights[LobeType::Dielectric] = dielectric_base_weight;
 
     weights[LobeType::Diffuse] = (dielectric_base_weight * (1.0 - material.transmission_weight))
         * material.base_weight
-        * (Vec3::ONE - albedos[LobeType::SpecularReflection]);
+        * (Vec3::ONE - dielectric.reflected_albedo(wo));
 
     // Normalize weights into sampling probabilities.
     let mut probs = PerLobe::from_fn(|i| (weights[i] * albedos[i]).length());

@@ -33,7 +33,7 @@ impl LocalRotation {
 ///
 /// This can be use to map between local space and world space.
 ///
-/// ```no_run
+/// ```ignore
 /// let basis = SurfaceBasis::any_with_normal(normal);
 ///
 /// let wo = basis.inverse_transform(wo_world);

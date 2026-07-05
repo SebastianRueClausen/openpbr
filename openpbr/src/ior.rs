@@ -135,3 +135,20 @@ fn weighted_reflectance() {
         }
     }
 }
+
+#[test]
+fn weighted_fresnel_identity() {
+    for value in [1.0, 1.2, 1.5, 1.7, 2.0] {
+        let ior = Ior(value);
+
+        let fresnel = ior.reflectance(1.0);
+        let weighted_fresnel = ior.weighted(1.0).reflectance(1.0);
+
+        assert!(
+            (fresnel - weighted_fresnel).abs() < 1e-3,
+            "{} vs {}",
+            fresnel,
+            weighted_fresnel
+        );
+    }
+}

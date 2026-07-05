@@ -6,7 +6,7 @@ use integrate::romberg::romberg_method;
 use rand::{RngExt, SeedableRng};
 use statrs::distribution::{ChiSquared, ContinuousCDF};
 
-use super::{Bsdf, Coat, Diffuse, Fuzz, Metal, SpecularReflection, SpecularTransmission};
+use super::{Bsdf, Coat, Dielectric, Diffuse, Fuzz, Metal};
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sample, lobes::Lobe};
 
@@ -25,6 +25,10 @@ pub struct LobeTest<'a, L> {
     pub phi_bin_count: usize,
     pub theta_integrate_dim: usize,
     pub phi_integrate_dim: usize,
+    /// Quadrature resolution used only for the whole-sphere energy-conservation check, kept
+    /// separate from `theta_integrate_dim`/`phi_integrate_dim` since those are also used for the
+    /// theta_bin_count * phi_bin_count frequency table and get very expensive to bump.
+    pub energy_integrate_dim: usize,
     /// The minimum expected frequency for each bin. If the expected frequency in a bin is less
     /// than this, it is pooled into an outlier bin. This is because there will be a lot of
     /// variance in the extremes of the distribution unless `sample_count` is very higher.
@@ -171,8 +175,8 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
             let energy = integrate(
                 0.0..PI,
                 0.0..2.0 * PI,
-                self.theta_integrate_dim,
-                self.phi_integrate_dim,
+                self.energy_integrate_dim,
+                self.energy_integrate_dim,
                 |theta, phi| {
                     let wi = Vec3::from_spherical_coordinates(theta, phi);
                     self.lobe.eval(wo, wi)[channel] * wi.cos_theta().abs() * wi.sin_theta()
@@ -219,6 +223,7 @@ fn standard_test<'a, L: Lobe + Sync>(lobe: &'a L) -> LobeTest<'a, L> {
         phi_bin_count: 120,
         theta_integrate_dim: 7,
         phi_integrate_dim: 7,
+        energy_integrate_dim: 7,
         min_expected_freq: 2.0,
     }
 }
@@ -352,93 +357,98 @@ fn coat_anisotropic() {
 }
 
 #[test]
-fn specular_reflection_smooth() {
+fn dielectric_reflection_smooth() {
     let m = Material {
         specular_roughness: 0.3,
         ..Material::default()
     };
-    standard_test(&SpecularReflection::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(40));
 }
 
 #[test]
-fn specular_reflection_rough() {
+fn dielectric_reflection_rough() {
     let m = Material {
         specular_roughness: 0.7,
         ..Material::default()
     };
-    standard_test(&SpecularReflection::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(41));
 }
 
 #[test]
-fn specular_reflection_with_coat() {
-    // The coat layer changes the effective IOR seen by the specular surface (OpenPBR Eq. 60),
-    // exercising a materially different code path from the uncoated cases.
+fn dielectric_reflection_with_coat() {
     let m = Material {
         specular_roughness: 0.3,
         coat_weight: 0.8,
         coat_ior: 1.6,
         ..Material::default()
     };
-    standard_test(&SpecularReflection::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(43));
 }
 
 #[test]
-fn specular_reflection_anisotropic() {
+fn dielectric_reflection_anisotropic() {
     let m = Material {
         specular_roughness: 0.3,
         specular_roughness_anisotropy: 0.5,
         ..Material::default()
     };
-    standard_test(&SpecularReflection::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(43));
 }
 
 #[test]
-fn specular_reflection_anisotropic_rotated() {
+fn dielectric_reflection_anisotropic_rotated() {
     let m = Material {
         specular_roughness: 0.3,
         specular_roughness_anisotropy: 0.5,
         specular_rotation: 0.25,
         ..Material::default()
     };
-    standard_test(&SpecularReflection::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(44));
 }
 
 #[test]
-fn specular_transmission_standard() {
+fn dielectric_transmission_standard() {
     let m = Material {
         specular_roughness: 0.3,
         specular_ior: 1.5,
+        transmission_weight: 1.0,
         ..Material::default()
     };
-    standard_test(&SpecularTransmission::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(50));
 }
 
 #[test]
-fn specular_transmission_rough() {
+fn dielectric_transmission_rough() {
     let m = Material {
         specular_roughness: 0.7,
         specular_ior: 1.5,
+        transmission_weight: 1.0,
         ..Material::default()
     };
-    standard_test(&SpecularTransmission::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(51));
 }
 
 #[test]
-fn specular_transmission_high_ior() {
+fn dielectric_transmission_high_ior() {
     let m = Material {
         specular_roughness: 0.3,
         specular_ior: 2.0,
+        transmission_weight: 1.0,
         ..Material::default()
     };
-    standard_test(&SpecularTransmission::from(&m))
-        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(52));
+    let lobe = Dielectric::from(&m);
+    LobeTest {
+        energy_integrate_dim: 10,
+        ..standard_test(&lobe)
+    }
+    .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(52));
 }
 
 fn view_dir(cos_theta: f32) -> Vec3 {
@@ -533,14 +543,15 @@ fn bsdf_complex_layered() {
 }
 
 #[test]
-fn specular_transmission_colored() {
+fn dielectric_transmission_colored() {
     let m = Material {
         specular_roughness: 0.3,
         specular_ior: 1.5,
+        transmission_weight: 1.0,
         transmission_color: Vec3::new(0.5, 0.8, 1.0),
         ..Material::default()
     };
-    standard_test(&SpecularTransmission::from(&m))
+    standard_test(&Dielectric::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(53));
 }
 
