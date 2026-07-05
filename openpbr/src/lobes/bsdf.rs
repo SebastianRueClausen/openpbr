@@ -6,7 +6,7 @@ use super::{
 };
 use crate::consts::DENOM_TOLERANCE;
 use crate::ior::Ior;
-use crate::lobes::layering;
+use crate::lobes::layering::DielectricInterface;
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sampler};
 
@@ -85,10 +85,10 @@ impl Bsdf {
     pub fn new(material: &Material, wo: Vec3) -> Self {
         let fuzz = Fuzz::from(material);
         let coat = Coat::from(material);
-        let metal = layering::metal(material);
-        let spec_refl = layering::specular_reflection(material);
-        let spec_trans = layering::specular_transmission(material);
-        let diffuse = layering::diffuse(material);
+        let metal = Metal::from(material);
+        let spec_refl = SpecularReflection::from(material);
+        let spec_trans = SpecularTransmission::from(material);
+        let diffuse = Diffuse::from(material);
 
         let (weights, probs) = compute_weights(
             material,
@@ -308,47 +308,56 @@ fn compute_weights(
     // OpenPBR Eq. (65–71): coat darkening of the base.
     let mut base_darkening = Vec3::ONE;
     if material.coat_weight > 0.0 && material.coat_darkening > 0.0 {
-        // Adjusted specular IOR through the coat, OpenPBR Eq. (60).
-        let adjusted_ior = layering::effective_specular_ior(
-            material.specular_ior.into(),
-            material.coat_ior.into(),
-            material.coat_weight,
+        let coat_base_interface = DielectricInterface::new(material);
+        let coat_ior = Ior(material.coat_ior);
+
+        // OpenPBR Eq. (65).
+        // Internal reflections for a rough base.
+        let internal_diffuse =
+            1.0 - (1.0 - coat_ior.average_reflectance()) / material.coat_ior.powi(2);
+
+        // OpenPBR Eq. (66):
+        // Internal reflections for a smooth specular base.
+        let internal_specular = coat_ior.reflectance(wo.cos_theta().abs());
+
+        // OpenPBR Eq. (69).
+        // Estimate the roughness of the dielectric base.
+        let fresnel_weight =
+            (material.specular_weight * coat_base_interface.ior.f0()).clamp(0.0, 1.0);
+        let dielectric_roughness = lerp(1.0, material.specular_roughness, fresnel_weight);
+
+        let metal_roughness = material.specular_roughness;
+
+        // OpenPBR Eq. (68).
+        // An approximation of the roughness of the base substrate.
+        let base_roughness = lerp(
+            dielectric_roughness,
+            metal_roughness,
+            material.base_metalness,
         );
 
-        // OpenPBR Eq. (70), (69).
-        let fresnel_weight = (material.specular_weight * adjusted_ior.f0()).clamp(0.0, 1.0);
-        let dielectric_roughness = 1.0 + (material.specular_roughness - 1.0) * fresnel_weight;
-        let base_roughness = dielectric_roughness
-            + (material.specular_roughness - dielectric_roughness) * material.base_metalness;
+        // OpenPBR Eq. (67).
+        // Internal reflections, approximated based on roughness.
+        let internal = lerp(internal_specular, internal_diffuse, base_roughness);
 
-        // OpenPBR Eq. (66): internal coat average Fresnel.
-        let coat_ior = Ior(material.coat_ior);
-        let avg_fresnel =
-            1.0 - (1.0 - coat_ior.average_reflectance()) / (material.coat_ior * material.coat_ior);
-
-        // OpenPBR Eq. (68): blend between directional and average Fresnel.
-        let fresnel = coat_ior.reflectance(wo.cos_theta().abs());
-        let diffuse_refl_coeff = fresnel + (avg_fresnel - fresnel) * base_roughness;
-
-        // OpenPBR Eq. (65): darkening factor.
+        // OpenPBR Eq. (64).
+        // The darkening factor of the substrate based on the coat.
         let dielectric_base_albedo = albedos[LobeType::Diffuse].lerp(
             albedos[LobeType::SpecularTransmission],
             material.transmission_weight,
         );
         let base_albedo =
             dielectric_base_albedo.lerp(albedos[LobeType::Metal], material.base_metalness);
-        let denom =
-            (Vec3::ONE - base_albedo * diffuse_refl_coeff).max(Vec3::splat(DENOM_TOLERANCE));
-        let darkening_factor = Vec3::splat(1.0 - diffuse_refl_coeff) / denom;
+        let denom = (Vec3::ONE - base_albedo * internal).max(Vec3::splat(DENOM_TOLERANCE));
+        let darkening_factor = Vec3::splat(1.0 - internal) / denom;
 
-        // OpenPBR Eq. (71).
+        // OpenPBR Eq. (70).
         base_darkening = Vec3::ONE.lerp(
             darkening_factor,
             material.coat_weight * material.coat_darkening,
         );
     }
 
-    // OpenPBR Eq. (92): base weight accounting for coat absorption and darkening.
     let base_weight = coated_base_weight
         * Vec3::ONE.lerp(
             base_darkening * material.coat_color * (Vec3::ONE - albedos[LobeType::Coat]),
@@ -375,4 +384,8 @@ fn compute_weights(
     }
 
     (weights, probs)
+}
+
+fn lerp(a: f32, b: f32, v: f32) -> f32 {
+    a * (1.0 - v) + b * v
 }

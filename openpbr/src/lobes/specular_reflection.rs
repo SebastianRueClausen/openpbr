@@ -6,7 +6,7 @@ use super::{Lobe, LobeType};
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
-use crate::{Sample, Sampler};
+use crate::{Material, Sample, Sampler};
 
 /// The specular reflection lobe.
 ///
@@ -138,5 +138,17 @@ impl Lobe for SpecularReflection {
         let fresnel = self.reflectance(wo.is_in_upper_hemisphere(), cos_theta);
 
         self.specular_color * fresnel
+    }
+}
+
+impl From<&Material> for SpecularReflection {
+    fn from(material: &Material) -> Self {
+        SpecularReflection {
+            interface: DielectricInterface::new(material),
+            specular_color: material.specular_color,
+            roughness: material.specular_roughness,
+            roughness_anisotropy: material.specular_roughness_anisotropy,
+            rotation: material.specular_rotation,
+        }
     }
 }

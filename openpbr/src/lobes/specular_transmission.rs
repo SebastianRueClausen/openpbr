@@ -3,12 +3,12 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
-use crate::Sampler;
 use crate::consts::DENOM_TOLERANCE;
 use crate::ior::Ior;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
+use crate::{Material, Sampler};
 
 fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
     if transmission_depth == 0.0 {
@@ -209,5 +209,18 @@ impl Lobe for SpecularTransmission {
         let cos_theta = wo.cos_theta().abs();
         let transmittance = (1.0 - ior.inverse().reflectance(cos_theta)).clamp(0.0, 1.0);
         tint(self.transmission_color, self.transmission_depth) * transmittance
+    }
+}
+
+impl From<&Material> for SpecularTransmission {
+    fn from(material: &Material) -> Self {
+        SpecularTransmission {
+            interface: DielectricInterface::new(material),
+            transmission_color: material.transmission_color,
+            transmission_depth: material.transmission_depth,
+            roughness: material.specular_roughness,
+            roughness_anisotropy: material.specular_roughness_anisotropy,
+            rotation: material.specular_rotation,
+        }
     }
 }

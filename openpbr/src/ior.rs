@@ -117,22 +117,6 @@ impl From<f32> for Ior {
     }
 }
 
-/// F82-tint Schlick model. OpenPBR Eq. (30).
-/// `f0` is the normal-incidence reflectance `(base_weight * base_color)`.
-/// `tint` is the specular tint `(specular_weight * specular_color)`.
-pub fn metal(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
-    const MU_BAR: f32 = 1.0 / 7.0;
-    let denom = MU_BAR * (1.0 - MU_BAR).powi(6);
-    let fresnel = schlick(f0, cos_theta)
-        - cos_theta * (1.0 - cos_theta).powi(6) * (Vec3::ONE - tint) * schlick(f0, MU_BAR) / denom;
-    fresnel.clamp(Vec3::ZERO, Vec3::ONE)
-}
-
-fn schlick(f0: Vec3, cos_theta: f32) -> Vec3 {
-    let t = (1.0 - cos_theta).max(0.0);
-    f0 + (Vec3::ONE - f0) * t.powi(5)
-}
-
 #[test]
 fn weighted_reflectance() {
     for weight in [0.0, 0.1, 0.2, 0.5, 0.8, 1.0] {

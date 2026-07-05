@@ -6,7 +6,7 @@ use integrate::romberg::romberg_method;
 use rand::{RngExt, SeedableRng};
 use statrs::distribution::{ChiSquared, ContinuousCDF};
 
-use super::{Bsdf, Coat, Fuzz, layering};
+use super::{Bsdf, Coat, Diffuse, Fuzz, Metal, SpecularReflection, SpecularTransmission};
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sample, lobes::Lobe};
 
@@ -229,8 +229,7 @@ fn diffuse_smooth() {
         base_diffuse_roughness: 0.0,
         ..Material::default()
     };
-    standard_test(&layering::diffuse(&m))
-        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(1));
+    standard_test(&Diffuse::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(1));
 }
 
 #[test]
@@ -239,8 +238,7 @@ fn diffuse_rough() {
         base_diffuse_roughness: 0.8,
         ..Material::default()
     };
-    standard_test(&layering::diffuse(&m))
-        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(2));
+    standard_test(&Diffuse::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(2));
 }
 
 #[test]
@@ -250,8 +248,7 @@ fn diffuse_colored() {
         base_diffuse_roughness: 0.4,
         ..Material::default()
     };
-    standard_test(&layering::diffuse(&m))
-        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(3));
+    standard_test(&Diffuse::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(3));
 }
 
 #[test]
@@ -290,7 +287,7 @@ fn metal_isotropic() {
         specular_roughness: 0.3,
         ..Material::default()
     };
-    standard_test(&layering::metal(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(20));
+    standard_test(&Metal::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(20));
 }
 
 #[test]
@@ -299,7 +296,7 @@ fn metal_rough() {
         specular_roughness: 0.7,
         ..Material::default()
     };
-    standard_test(&layering::metal(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(21));
+    standard_test(&Metal::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(21));
 }
 
 #[test]
@@ -309,7 +306,7 @@ fn metal_anisotropic() {
         specular_roughness_anisotropy: 0.5,
         ..Material::default()
     };
-    standard_test(&layering::metal(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(22));
+    standard_test(&Metal::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(22));
 }
 
 #[test]
@@ -320,7 +317,7 @@ fn metal_anisotropic_rotated() {
         specular_rotation: 0.25,
         ..Material::default()
     };
-    standard_test(&layering::metal(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(23));
+    standard_test(&Metal::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(23));
 }
 
 #[test]
@@ -360,7 +357,7 @@ fn specular_reflection_smooth() {
         specular_roughness: 0.3,
         ..Material::default()
     };
-    standard_test(&layering::specular_reflection(&m))
+    standard_test(&SpecularReflection::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(40));
 }
 
@@ -370,7 +367,7 @@ fn specular_reflection_rough() {
         specular_roughness: 0.7,
         ..Material::default()
     };
-    standard_test(&layering::specular_reflection(&m))
+    standard_test(&SpecularReflection::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(41));
 }
 
@@ -384,7 +381,7 @@ fn specular_reflection_with_coat() {
         coat_ior: 1.6,
         ..Material::default()
     };
-    standard_test(&layering::specular_reflection(&m))
+    standard_test(&SpecularReflection::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(43));
 }
 
@@ -395,7 +392,7 @@ fn specular_reflection_anisotropic() {
         specular_roughness_anisotropy: 0.5,
         ..Material::default()
     };
-    standard_test(&layering::specular_reflection(&m))
+    standard_test(&SpecularReflection::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(43));
 }
 
@@ -407,7 +404,7 @@ fn specular_reflection_anisotropic_rotated() {
         specular_rotation: 0.25,
         ..Material::default()
     };
-    standard_test(&layering::specular_reflection(&m))
+    standard_test(&SpecularReflection::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(44));
 }
 
@@ -418,7 +415,7 @@ fn specular_transmission_standard() {
         specular_ior: 1.5,
         ..Material::default()
     };
-    standard_test(&layering::specular_transmission(&m))
+    standard_test(&SpecularTransmission::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(50));
 }
 
@@ -429,7 +426,7 @@ fn specular_transmission_rough() {
         specular_ior: 1.5,
         ..Material::default()
     };
-    standard_test(&layering::specular_transmission(&m))
+    standard_test(&SpecularTransmission::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(51));
 }
 
@@ -440,7 +437,7 @@ fn specular_transmission_high_ior() {
         specular_ior: 2.0,
         ..Material::default()
     };
-    standard_test(&layering::specular_transmission(&m))
+    standard_test(&SpecularTransmission::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(52));
 }
 
@@ -543,6 +540,24 @@ fn specular_transmission_colored() {
         transmission_color: Vec3::new(0.5, 0.8, 1.0),
         ..Material::default()
     };
-    standard_test(&layering::specular_transmission(&m))
+    standard_test(&SpecularTransmission::from(&m))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(53));
+}
+
+#[test]
+fn bsdf_glass_with_coat_standard() {
+    let m = Material {
+        base_color: Vec3::ONE,
+        specular_roughness: 0.2,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_color: Vec3::new(0.9, 0.95, 1.0),
+        coat_weight: 1.0,
+        coat_ior: 1.6,
+        coat_roughness: 0.1,
+        coat_darkening: 1.0,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.5)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(999));
 }

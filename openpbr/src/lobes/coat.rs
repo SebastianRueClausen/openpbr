@@ -55,7 +55,7 @@ impl Coat {
     }
 
     fn wo_is_valid(&self, wo: Vec3) -> bool {
-        !self.ior(wo).is_degenerate()
+        wo.is_in_upper_hemisphere() && !self.ior(wo).is_degenerate()
     }
 }
 

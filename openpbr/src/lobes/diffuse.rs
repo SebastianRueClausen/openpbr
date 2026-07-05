@@ -3,9 +3,9 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
-use crate::Sampler;
 use crate::math::SphericalCoordinates;
 use crate::sampling::{cosine_hemisphere_density, cosine_hemisphere_sample};
+use crate::{Material, Sampler};
 
 fn oren_nayar(cos_theta: f32, sigma_squared: f32) -> f32 {
     let a = 1.0 - 0.5 * (sigma_squared / (sigma_squared + 0.33));
@@ -88,5 +88,15 @@ impl Lobe for Diffuse {
         }
 
         self.color * self.weight
+    }
+}
+
+impl From<&Material> for Diffuse {
+    fn from(material: &Material) -> Self {
+        Diffuse {
+            weight: material.base_weight,
+            color: material.base_color,
+            roughness: material.base_diffuse_roughness,
+        }
     }
 }
