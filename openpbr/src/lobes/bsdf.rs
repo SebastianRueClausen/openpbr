@@ -5,7 +5,7 @@ use super::{
     SpecularTransmission,
 };
 use crate::consts::DENOM_TOLERANCE;
-use crate::fresnel::{average_dielectric, dielectric, f0_from_ior};
+use crate::ior::Ior;
 use crate::lobes::layering;
 use crate::math::SphericalCoordinates;
 use crate::{Material, Sampler};
@@ -13,7 +13,8 @@ use crate::{Material, Sampler};
 /// The OpenPBR Bidirectional Scattering Distribution Function (BSDF).
 ///
 /// ## For those who know what a BSDF is
-/// The directions are in local space. The cosine factor is not applied.
+/// The directions are in local space. The cosine factor is not applied. All calculations are done
+/// with `f32`s.
 ///
 /// ## For those who want to know what a BSDF is
 /// A BSDF describes how light interacts on a surface. There're essentially two things that can
@@ -44,11 +45,11 @@ use crate::{Material, Sampler};
 /// input direction of the light (or more precisely, a vector pointing towards a direction where
 /// light might be coming from). It returns a [`Vec3`] where the entries represent RGB values. The
 /// values describe the fraction of red, green, and blue light that is scattered from direction
-/// `wi` into direction `wo`, rather than absorbed. For a blue surface this would be something like
+/// `wi` into direction `wo`, rather than absorbed. For a blue surface this could be something like
 /// `[0.0, 1.0, 0.0]`, meaning that all but blue light is absorbed. For a mirror it would be 0 for
 /// all channels unless `wi` and `wo` have the same angle to the normal vector. And speaking of
 /// normal vector, it's important to note the space of `wi` and `wo`. They're in what's called
-/// local space. In this space, the normal is always `[0.0, 0.0, 1.0]`. See
+/// local space. In this space the normal is always `[0.0, 0.0, 1.0]`. See
 /// [`crate::math::SurfaceBasis`] for more info.
 ///
 /// Also note that `eval` returns the BSDF value itself, not the full contribution of a light path.
@@ -309,24 +310,24 @@ fn compute_weights(
     if material.coat_weight > 0.0 && material.coat_darkening > 0.0 {
         // Adjusted specular IOR through the coat, OpenPBR Eq. (60).
         let adjusted_ior = layering::effective_specular_ior(
-            material.specular_ior,
-            material.coat_ior,
+            material.specular_ior.into(),
+            material.coat_ior.into(),
             material.coat_weight,
         );
 
         // OpenPBR Eq. (70), (69).
-        let fresnel_weight = (material.specular_weight * f0_from_ior(adjusted_ior)).clamp(0.0, 1.0);
+        let fresnel_weight = (material.specular_weight * adjusted_ior.f0()).clamp(0.0, 1.0);
         let dielectric_roughness = 1.0 + (material.specular_roughness - 1.0) * fresnel_weight;
         let base_roughness = dielectric_roughness
             + (material.specular_roughness - dielectric_roughness) * material.base_metalness;
 
         // OpenPBR Eq. (66): internal coat average Fresnel.
-        let avg_fresnel = 1.0
-            - (1.0 - average_dielectric(material.coat_ior))
-                / (material.coat_ior * material.coat_ior);
+        let coat_ior = Ior(material.coat_ior);
+        let avg_fresnel =
+            1.0 - (1.0 - coat_ior.average_reflectance()) / (material.coat_ior * material.coat_ior);
 
         // OpenPBR Eq. (68): blend between directional and average Fresnel.
-        let fresnel = dielectric(material.coat_ior, wo.cos_theta().abs());
+        let fresnel = coat_ior.reflectance(wo.cos_theta().abs());
         let diffuse_refl_coeff = fresnel + (avg_fresnel - fresnel) * base_roughness;
 
         // OpenPBR Eq. (65): darkening factor.

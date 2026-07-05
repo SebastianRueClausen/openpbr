@@ -5,7 +5,7 @@ use glam::Vec3;
 use super::{Lobe, LobeType, Sample};
 use crate::Sampler;
 use crate::consts::DENOM_TOLERANCE;
-use crate::fresnel;
+use crate::ior::Ior;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
@@ -21,12 +21,12 @@ fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
 // Recover the generalized half-vector, i.e. the microfacet normal that would have refracted `wo`
 // into `wi`. Returns `None` if `wi` could not have come from a valid refraction of `wo` through
 // any microfacet.
-fn microfacet_normal(wo: Vec3, wi: Vec3, ior: f32) -> Option<Vec3> {
+fn microfacet_normal(wo: Vec3, wi: Vec3, ior: Ior) -> Option<Vec3> {
     if wo.cos_theta() == 0.0 || wi.cos_theta() == 0.0 {
         return None;
     }
 
-    let etap = 1.0 / ior;
+    let etap = ior.inverse().0;
     let normal = (wi * etap + wo).try_normalize()?;
     let normal = if normal.cos_theta() < 0.0 {
         -normal
@@ -48,7 +48,7 @@ fn bsdf_and_density(
     microfacet_normal: Vec3,
     wo: Vec3,
     wi: Vec3,
-    ior: f32,
+    ior: Ior,
     transmission_color: Vec3,
     transmission_depth: f32,
 ) -> (Vec3, f32) {
@@ -59,12 +59,12 @@ fn bsdf_and_density(
     let microfacet_density = distribution * microfacet.masking(wo) * wo_dot_normal.max(0.0)
         / wo.cos_theta().abs().max(DENOM_TOLERANCE);
 
-    let denom = (wi_dot_normal + wo_dot_normal * ior)
+    let denom = (wi_dot_normal + wo_dot_normal * ior.0)
         .powi(2)
         .max(DENOM_TOLERANCE);
     let density = microfacet_density * wi_dot_normal.abs() / denom;
 
-    let fresnel = fresnel::dielectric(1.0 / ior, wo_dot_normal.abs());
+    let fresnel = ior.inverse().reflectance(wo_dot_normal.abs());
     let transmission = (1.0 - fresnel).clamp(0.0, 1.0);
     let visibility = microfacet.visibility(wo, wi);
 
@@ -82,11 +82,7 @@ fn bsdf_and_density(
 /// It's a standard specular transmission lobe as described by "Microfacet Models for Refraction
 /// through Rough Surfaces" by Bruce Walter, et al. (2007).
 ///
-/// This scatters at the same physical [`DielectricInterface`] as [`super::SpecularReflection`], so
-/// when a coat sits above it the interface's index is the coat-adjusted *effective* IOR (OpenPBR
-/// Eq. 60) rather than the raw material IOR — keeping refraction consistent with the reflection off
-/// the same surface. The coupling is resolved in [`crate::lobes::layering`]; the lobe itself is
-/// coat-agnostic.
+/// The coat is modelled using `interface`.
 #[derive(Clone, Copy, Debug)]
 pub struct SpecularTransmission {
     /// The dielectric interface this lobe refracts through, shared with the reflection lobe.
@@ -108,8 +104,10 @@ pub struct SpecularTransmission {
 impl SpecularTransmission {
     // Index of refraction (n_i / n_t) for the refraction routines, depending on whether the ray is
     // entering or leaving the surface.
-    fn ior(&self, wo: Vec3) -> f32 {
-        1.0 / self.interface.relative_ior(wo.is_in_upper_hemisphere())
+    fn ior(&self, wo: Vec3) -> Ior {
+        self.interface
+            .relative_ior(wo.is_in_upper_hemisphere())
+            .inverse()
     }
 }
 
@@ -158,7 +156,7 @@ impl Lobe for SpecularTransmission {
                 .flip_hemisphere()
         };
 
-        let wi = (-wo).refract(microfacet_normal, ior).try_normalize()?;
+        let wi = ior.refract(wo, microfacet_normal)?;
         let (btdf, density) = bsdf_and_density(
             &microfacet,
             microfacet_normal,
@@ -209,7 +207,7 @@ impl Lobe for SpecularTransmission {
     fn estimate_directional_albedo(&self, wo: Vec3) -> Vec3 {
         let ior = self.ior(wo);
         let cos_theta = wo.cos_theta().abs();
-        let transmittance = (1.0 - fresnel::dielectric(1.0 / ior, cos_theta)).clamp(0.0, 1.0);
+        let transmittance = (1.0 - ior.inverse().reflectance(cos_theta)).clamp(0.0, 1.0);
         tint(self.transmission_color, self.transmission_depth) * transmittance
     }
 }

@@ -5,7 +5,7 @@ use glam::Vec3;
 use super::{Lobe, LobeType, Sample};
 use crate::Sampler;
 use crate::consts::DENSITY_EPSILON;
-use crate::fresnel;
+use crate::ior::{self, Ior};
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
 
@@ -16,10 +16,10 @@ fn brdf_and_density(
     wi: Vec3,
     f0: Vec3,
     tint: Vec3,
-    outer_ior: f32,
+    outer_ior: Ior,
 ) -> (Vec3, f32) {
-    let cos_theta = fresnel::refracted_cos_theta(wo.dot(microfacet_normal).abs(), outer_ior);
-    let fresnel = fresnel::metal(cos_theta, f0, tint);
+    let cos_theta = outer_ior.refract_cos_theta(wo.dot(microfacet_normal).abs());
+    let fresnel = ior::metal(cos_theta, f0, tint);
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -41,7 +41,7 @@ pub struct Metal {
     /// Tints the specular highlights.
     pub specular_color: Vec3,
     /// IOR of the medium directly above the metal, or `1.0` if nothing sits above it.
-    pub outer_ior: f32,
+    pub outer_ior: Ior,
     /// The roughness of the micrfacets.
     pub roughness: f32,
     /// The anisoptropy of the microfacets.
@@ -154,7 +154,7 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        let cos_theta = fresnel::refracted_cos_theta(wo.cos_theta().abs(), self.outer_ior);
-        fresnel::metal(cos_theta, f0, tint)
+        let cos_theta = self.outer_ior.refract_cos_theta(wo.cos_theta().abs());
+        ior::metal(cos_theta, f0, tint)
     }
 }

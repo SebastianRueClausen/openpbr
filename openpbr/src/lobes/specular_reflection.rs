@@ -3,7 +3,6 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use super::{Lobe, LobeType};
-use crate::fresnel;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
@@ -17,10 +16,6 @@ use crate::{Sample, Sampler};
 pub struct SpecularReflection {
     /// The dielectric interface this lobe reflects off, already accounting for any medium above.
     pub interface: DielectricInterface,
-    /// Relative IOR seen by externally incident light. This differs from `interface.ior` (which
-    /// governs internally incident light) only where a coat blend or the `specular_weight` remap
-    /// has broken the interface's reciprocity.
-    pub external_ior: f32,
     /// The color of the specular highlights.
     pub specular_color: Vec3,
     /// The roughness of the micrfacets.
@@ -34,15 +29,10 @@ pub struct SpecularReflection {
 
 impl SpecularReflection {
     /// Fresnel reflectance at the interface for a ray incident from the given side.
-    fn fresnel(&self, from_outside: bool, cos_theta: f32) -> f32 {
-        if from_outside {
-            fresnel::dielectric(
-                self.external_ior,
-                self.interface.refracted_cos_theta(cos_theta),
-            )
-        } else {
-            fresnel::dielectric(self.interface.relative_ior(false), cos_theta)
-        }
+    fn reflectance(&self, from_outside: bool, cos_theta: f32) -> f32 {
+        self.interface
+            .relative_ior(from_outside)
+            .reflectance(cos_theta)
     }
 
     fn brdf_and_density(
@@ -53,7 +43,7 @@ impl SpecularReflection {
         microfacet_normal: Vec3,
     ) -> (Vec3, f32) {
         let cos_theta = wo.dot(microfacet_normal).abs();
-        let fresnel = self.fresnel(wo.is_in_upper_hemisphere(), cos_theta);
+        let fresnel = self.reflectance(wo.is_in_upper_hemisphere(), cos_theta);
         let (brdf, density) = microfacet::torrance_sparrow(
             microfacet,
             wo,
@@ -145,7 +135,7 @@ impl Lobe for SpecularReflection {
         }
 
         let cos_theta = wo.cos_theta().abs();
-        let fresnel = self.fresnel(wo.is_in_upper_hemisphere(), cos_theta);
+        let fresnel = self.reflectance(wo.is_in_upper_hemisphere(), cos_theta);
 
         self.specular_color * fresnel
     }

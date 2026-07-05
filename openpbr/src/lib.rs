@@ -1,5 +1,5 @@
 mod consts;
-mod fresnel;
+pub mod ior;
 pub mod layered;
 pub mod lobes;
 pub mod material;

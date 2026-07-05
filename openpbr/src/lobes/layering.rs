@@ -1,87 +1,65 @@
 use crate::Material;
-use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
-use crate::fresnel;
+use crate::ior::Ior;
 use crate::lobes::{Diffuse, Metal, SpecularReflection, SpecularTransmission};
 
 /// A smooth dielectric interface between the base substrate and a dielectric medium above it,
 /// for instance a coat or air.
 #[derive(Clone, Copy, Debug)]
 pub struct DielectricInterface {
-    /// Relative IOR (n_t / n_i) across the interface, as seen from outside any medium above it.
-    pub ior: f32,
-    /// IOR of the medium directly above the interface, or `1.0` if nothing sits above it. Used to
-    /// refract the incidence angle before Fresnel is evaluated (OpenPBR Eq. 75).
-    pub outer_ior: f32,
+    /// IOR across the whole interface, as seen from the outside.
+    pub ior: Ior,
 }
 
 impl DielectricInterface {
-    /// Relative IOR (n_t / n_i) seen by a ray incident from the given side of the interface.
-    pub fn relative_ior(&self, from_outside: bool) -> f32 {
-        if from_outside {
-            self.ior
-        } else {
-            1.0 / self.ior
-        }
+    fn new(material: &Material) -> Self {
+        let weighted_specular = Ior(material.specular_ior).weighted(material.specular_weight);
+        let coat = Ior(material.coat_ior);
+
+        let ior = {
+            // This is the trick from "Novel aspects of the Adobe Standard Material" by Kutz,
+            // et al. (2021). Also given in OpenPBR Eq. (74).
+            //
+            // It avoids total internal reflections caused by the coat.
+
+            let mut ratio = weighted_specular / coat;
+            if ratio.is_degenerate() {
+                ratio = ratio.inverse();
+            }
+
+            // OpenPBR Eq. (60)
+            weighted_specular.blend(ratio, material.coat_weight)
+        };
+
+        Self { ior }
     }
 
-    /// Cosine of the incidence angle after the medium above refracts the ray. OpenPBR Eq. (75).
-    /// With nothing above (`outer_ior == 1.0`) this is the identity.
-    pub fn refracted_cos_theta(&self, cos_theta: f32) -> f32 {
-        fresnel::refracted_cos_theta(cos_theta, self.outer_ior)
+    /// IOR seen by a ray incident from the given side of the interface.
+    pub fn relative_ior(&self, from_outside: bool) -> Ior {
+        self.ior.relative(from_outside)
     }
 
     pub fn is_degenerate(&self) -> bool {
-        (self.ior - 1.0).abs() < IOR_EPSILON
+        self.ior.is_degenerate()
     }
 }
 
 /// IOR of the coat medium sitting directly above the base substrate, or `1.0` when there is no
 /// coat. The coat's index is blended in by its weight. OpenPBR Eq. (75).
-fn effective_coat_ior(material: &Material) -> f32 {
-    1.0 + material.coat_weight * (material.coat_ior - 1.0)
+fn effective_coat_ior(material: &Material) -> Ior {
+    Ior::VACUUM.blend(Ior(material.coat_ior), material.coat_weight)
 }
 
 /// Computes the effective specular IOR as seen from outside the coat layer. OpenPBR Eq. (60).
 ///
 /// The coat sits above the specular interface, so light refracts through it before reaching the
 /// specular layer. This makes the specular surface appear less refractive from the outside.
-pub(crate) fn effective_specular_ior(specular_ior: f32, coat_ior: f32, coat_weight: f32) -> f32 {
-    specular_ior / (1.0 + coat_weight * (coat_ior - 1.0))
-}
-
-/// Converts specular weight to an IOR ratio that produces the correct Fresnel at normal
-/// incidence. OpenPBR Eq. (26).
-///
-/// In other words, since `specular_weight` is an artistic property as opposed to a physical
-/// property, this finds the IOR ratio that would produce the reflectance corresponding to
-/// `specular_weight`.
-fn specular_ior_ratio(
-    specular_ior: f32,
-    coat_ior: f32,
-    coat_weight: f32,
-    specular_weight: f32,
-) -> f32 {
-    let ior = effective_specular_ior(specular_ior, coat_ior, coat_weight);
-    let f0 = fresnel::f0_from_ior(ior);
-    let clamped_weight = specular_weight.clamp(0.0, 1.0 / f0.max(DENOM_TOLERANCE));
-    let epsilon = (ior - 1.0).signum() * (clamped_weight * f0).sqrt();
-    (1.0 + epsilon) / (1.0 - epsilon).max(DENOM_TOLERANCE)
+pub(crate) fn effective_specular_ior(specular_ior: Ior, coat_ior: Ior, coat_weight: f32) -> Ior {
+    specular_ior / Ior::VACUUM.blend(coat_ior, coat_weight)
 }
 
 pub(crate) fn specular_reflection(material: &Material) -> SpecularReflection {
-    let ior_ratio = specular_ior_ratio(
-        material.specular_ior,
-        material.coat_ior,
-        material.coat_weight,
-        material.specular_weight,
-    );
     SpecularReflection {
-        interface: DielectricInterface {
-            ior: ior_ratio,
-            outer_ior: effective_coat_ior(material),
-        },
-        external_ior: material.specular_ior
-            + material.coat_weight * (ior_ratio - material.specular_ior),
+        interface: DielectricInterface::new(material),
         specular_color: material.specular_color,
         roughness: material.specular_roughness,
         roughness_anisotropy: material.specular_roughness_anisotropy,
@@ -90,15 +68,9 @@ pub(crate) fn specular_reflection(material: &Material) -> SpecularReflection {
 }
 
 pub(crate) fn specular_transmission(material: &Material) -> SpecularTransmission {
+    let interface = DielectricInterface::new(material);
     SpecularTransmission {
-        interface: DielectricInterface {
-            ior: effective_specular_ior(
-                material.specular_ior,
-                material.coat_ior,
-                material.coat_weight,
-            ),
-            outer_ior: effective_coat_ior(material),
-        },
+        interface,
         transmission_color: material.transmission_color,
         transmission_depth: material.transmission_depth,
         roughness: material.specular_roughness,

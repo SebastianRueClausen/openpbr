@@ -21,8 +21,7 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use crate::consts::IOR_EPSILON;
-use crate::fresnel;
+use crate::ior::Ior;
 use crate::lobes::Bsdf;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
@@ -32,7 +31,7 @@ use crate::{Material, Sampler};
 #[derive(Debug, Clone, Copy)]
 struct DielectricBoundary {
     /// Relative IOR (n_t / n_i) seen from outside (the upper hemisphere).
-    ior: f32,
+    ior: Ior,
     roughness: f32,
     roughness_anisotropy: f32,
     rotation: f32,
@@ -45,11 +44,7 @@ impl DielectricBoundary {
         let rotation = LocalRotation::new(2.0 * PI * self.rotation);
         let wo = rotation.rotate(wo);
 
-        let relative_ior = if wo.is_in_upper_hemisphere() {
-            self.ior
-        } else {
-            1.0 / self.ior
-        };
+        let relative_ior = self.ior.relative(wo.is_in_upper_hemisphere());
 
         let microfacet = Microfacet::new(self.roughness, self.roughness_anisotropy);
         let normal = if wo.is_in_upper_hemisphere() {
@@ -62,7 +57,7 @@ impl DielectricBoundary {
 
         // Fresnel at this specific microfacet. Under total internal reflection this is 1, so the
         // transmit branch is never taken and no energy is lost.
-        let fresnel = fresnel::dielectric(relative_ior, wo.dot(normal).abs());
+        let fresnel = relative_ior.reflectance(wo.dot(normal).abs());
 
         let (wi, transmitted) = if rng.next_f32() < fresnel {
             let wi = -wo.reflect(normal);
@@ -71,7 +66,7 @@ impl DielectricBoundary {
             }
             (wi, false)
         } else {
-            let wi = (-wo).refract(normal, 1.0 / relative_ior).try_normalize()?;
+            let wi = relative_ior.inverse().refract(wo, normal)?;
             if wo.is_in_same_hemisphere(&wi) {
                 return None;
             }
@@ -122,8 +117,8 @@ impl LayeredBsdf {
     pub fn new(material: &Material, wo: Vec3) -> Self {
         // Coat medium IOR, blended by weight (OpenPBR Eq. 75). At `coat_weight == 0` this is 1.0,
         // i.e. no coat.
-        let coat_ior = 1.0 + material.coat_weight * (material.coat_ior - 1.0);
-        let has_coat = (coat_ior - 1.0).abs() >= IOR_EPSILON;
+        let coat_ior = Ior::VACUUM.blend(Ior(material.coat_ior), material.coat_weight);
+        let has_coat = !coat_ior.is_degenerate();
 
         // The base as a standalone material: no coat, no fuzz. When a coat is present the base
         // interface's relative IOR becomes `specular_ior / coat_ior`, because the base sits in the
@@ -135,7 +130,7 @@ impl LayeredBsdf {
         base_material.coat_weight = 0.0;
         base_material.fuzz_weight = 0.0;
         if has_coat {
-            base_material.specular_ior = material.specular_ior / coat_ior;
+            base_material.specular_ior = (Ior(material.specular_ior) / coat_ior).0;
         }
 
         let coat = DielectricBoundary {

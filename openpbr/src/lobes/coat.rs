@@ -1,7 +1,6 @@
 use crate::{
     Sampler,
-    consts::IOR_EPSILON,
-    fresnel,
+    ior::Ior,
     material::Material,
     math::{LocalRotation, SphericalCoordinates},
     microfacet::{self, Microfacet},
@@ -16,9 +15,9 @@ fn brdf_and_density(
     wo: Vec3,
     wi: Vec3,
     microfacet_normal: Vec3,
-    ior: f32,
+    ior: Ior,
 ) -> (Vec3, f32) {
-    let fresnel = Vec3::splat(fresnel::dielectric(ior, wo.dot(microfacet_normal).abs()));
+    let fresnel = Vec3::splat(ior.reflectance(wo.dot(microfacet_normal).abs()));
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -29,7 +28,7 @@ fn brdf_and_density(
 #[derive(Clone, Copy, Debug)]
 pub struct Coat {
     /// The index of refraction.
-    pub ior: f32,
+    pub ior: Ior,
     /// The microfacet roughness.
     pub roughness: f32,
     /// The anisotropy of the microfacets.
@@ -42,7 +41,7 @@ pub struct Coat {
 impl From<&Material> for Coat {
     fn from(m: &Material) -> Self {
         Self {
-            ior: m.coat_ior,
+            ior: Ior(m.coat_ior),
             roughness: m.coat_roughness,
             roughness_anisotropy: m.coat_roughness_anisotropy,
             rotation: m.coat_rotation,
@@ -51,16 +50,12 @@ impl From<&Material> for Coat {
 }
 
 impl Coat {
-    fn ior(&self, wi: Vec3) -> f32 {
-        if wi.is_in_upper_hemisphere() {
-            self.ior
-        } else {
-            1.0 / self.ior
-        }
+    fn ior(&self, wi: Vec3) -> Ior {
+        self.ior.relative(wi.is_in_upper_hemisphere())
     }
 
     fn wo_is_valid(&self, wo: Vec3) -> bool {
-        (self.ior(wo) - 1.0).abs() >= IOR_EPSILON
+        !self.ior(wo).is_degenerate()
     }
 }
 
@@ -71,7 +66,7 @@ impl Lobe for Coat {
         }
 
         let ior = self.ior(wo);
-        if (ior - 1.0).abs() < IOR_EPSILON {
+        if ior.is_degenerate() {
             return Vec3::ZERO;
         }
 
@@ -146,6 +141,6 @@ impl Lobe for Coat {
             return Vec3::ZERO;
         }
 
-        Vec3::splat(fresnel::dielectric(self.ior(wo), wo.cos_theta().abs()))
+        Vec3::splat(self.ior(wo).reflectance(wo.cos_theta().abs()))
     }
 }
