@@ -8,6 +8,7 @@ rand = ["dep:rand"]
 
 [dependencies]
 glam.workspace = true
+num-complex.workspace = true
 rand = { workspace = true, optional = true }
 
 [dev-dependencies]

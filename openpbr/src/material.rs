@@ -81,6 +81,10 @@ pub struct Material {
     /// Roughness of the fuzz lobe, `[0, 1]`, controlling how tight or broad the sheen highlight
     /// is at grazing angles.
     pub fuzz_roughness: f32,
+
+    pub thin_film_weight: f32,
+    pub thin_film_thickness: f32,
+    pub thin_film_ior: f32,
 }
 
 impl Default for Material {
@@ -110,6 +114,9 @@ impl Default for Material {
             fuzz_roughness: 0.5,
             specular_rotation: 0.0,
             coat_rotation: 0.0,
+            thin_film_weight: 0.0,
+            thin_film_thickness: 0.5,
+            thin_film_ior: 1.4,
         }
     }
 }

@@ -5,4 +5,5 @@ resolver = "2"
 [workspace.dependencies]
 glam = "0.32.1"
 rand = "0.10"
+num-complex = "0.4.6"
 openpbr = { path = "openpbr" }

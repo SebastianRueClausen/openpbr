@@ -103,6 +103,9 @@ fn material_to_oracle_inputs(m: &Material) -> openpbr_oracle::ResolvedInputs {
         transmission_weight: m.transmission_weight,
         transmission_color: m.transmission_color.to_array(),
         transmission_depth: m.transmission_depth,
+        thin_film_weight: m.thin_film_weight,
+        thin_film_thickness: m.thin_film_thickness,
+        thin_film_ior: m.thin_film_ior,
         ..defaults
     }
 }

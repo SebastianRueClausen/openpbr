@@ -7,6 +7,7 @@ pub mod math;
 mod microfacet;
 pub mod sampler;
 mod sampling;
+pub mod thin_film;
 
 pub use layered::{LayeredBsdf, LayeredSample};
 pub use lobes::{Bsdf, Sample};

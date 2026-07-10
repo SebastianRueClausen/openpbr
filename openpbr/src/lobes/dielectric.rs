@@ -8,6 +8,7 @@ use crate::ior::Ior;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
+use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 
 fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
@@ -49,8 +50,8 @@ fn transmission_bsdf_and_density(
     wo: Vec3,
     wi: Vec3,
     ior: Ior,
-    fresnel: f32,
-) -> (f32, f32) {
+    fresnel: Vec3,
+) -> (Vec3, f32) {
     let wo_dot_normal = wo.dot(microfacet_normal);
     let wi_dot_normal = wi.dot(microfacet_normal);
 
@@ -63,7 +64,7 @@ fn transmission_bsdf_and_density(
         .max(DENOM_TOLERANCE);
     let density = microfacet_density * wi_dot_normal.abs() / denom;
 
-    let transmission = (1.0 - fresnel).clamp(0.0, 1.0);
+    let transmission = (Vec3::ONE - fresnel).clamp(Vec3::ZERO, Vec3::ONE);
     let visibility = microfacet.visibility(wo, wi);
 
     let cos_product = (wi.cos_theta() * wo.cos_theta()).abs().max(DENOM_TOLERANCE);
@@ -100,14 +101,35 @@ pub struct Dielectric {
     /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
     /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
+    /// Thin-film iridescence sitting on top of the interface's own Fresnel reflectance.
+    pub thin_film: ThinFilm,
+    /// Absolute (weighted) IOR of the specular interface itself, used as one side of the thin
+    /// film depending on which direction it's hit from.
+    pub weighted_specular_ior: f32,
+    /// Absolute IOR of the medium on the other side of the specular interface: vacuum, or
+    /// blended towards the coat's IOR by `coat_weight` if a coat is present.
+    pub thin_film_outer_ior: f32,
 }
 
 impl Dielectric {
     /// Fresnel reflectance at the interface for a ray incident from the given side.
-    fn fresnel(&self, from_outside: bool, cos_theta: f32) -> f32 {
-        self.interface
-            .relative_ior(from_outside)
-            .reflectance(cos_theta)
+    fn fresnel(&self, from_outside: bool, cos_theta: f32) -> Vec3 {
+        let standard = Vec3::splat(
+            self.interface
+                .relative_ior(from_outside)
+                .reflectance(cos_theta),
+        );
+
+        // The thin film sits right at the specular interface: whichever medium the ray is
+        // coming from is "exterior", and the specular interface's own IOR is "base".
+        let (eta_exterior, eta_base) = if from_outside {
+            (self.thin_film_outer_ior, self.weighted_specular_ior)
+        } else {
+            (self.weighted_specular_ior, self.thin_film_outer_ior)
+        };
+
+        self.thin_film
+            .blend_dielectric(standard, cos_theta, eta_exterior, eta_base)
     }
 
     /// Relative IOR for refraction, depending on which side `wo` is incident from.
@@ -119,11 +141,12 @@ impl Dielectric {
 
     /// Splits `fresnel` into normalized (reflect, transmit) sampling probabilities, weighted by
     /// how much each branch actually contributes.
-    fn branch_probabilities(&self, fresnel: f32) -> (f32, f32) {
-        let reflect = self.specular_color.max_element() * fresnel;
+    fn branch_probabilities(&self, fresnel: Vec3) -> (f32, f32) {
+        let reflect = (self.specular_color * fresnel).max_element();
         let transmit = self.transmission_weight
-            * tint(self.transmission_color, self.transmission_depth).max_element()
-            * (1.0 - fresnel);
+            * (tint(self.transmission_color, self.transmission_depth)
+                * (Vec3::ONE - fresnel).clamp(Vec3::ZERO, Vec3::ONE))
+            .max_element();
         let total = reflect + transmit;
         if total <= 0.0 {
             (0.0, 0.0)
@@ -145,7 +168,7 @@ impl Dielectric {
         let fresnel = self.fresnel(wo.is_in_upper_hemisphere(), cos_theta);
         tint(self.transmission_color, self.transmission_depth)
             * self.transmission_weight
-            * (1.0 - fresnel).clamp(0.0, 1.0)
+            * (Vec3::ONE - fresnel).clamp(Vec3::ZERO, Vec3::ONE)
     }
 }
 
@@ -171,13 +194,8 @@ impl Lobe for Dielectric {
 
             let fresnel =
                 self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
-            let (brdf, _) = microfacet::torrance_sparrow(
-                &microfacet,
-                wo,
-                wi,
-                microfacet_normal,
-                Vec3::splat(fresnel),
-            );
+            let (brdf, _) =
+                microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
             brdf * self.specular_color
         } else {
             let ior = self.refractive_ior(wo);
@@ -208,7 +226,7 @@ impl Lobe for Dielectric {
         };
 
         let fresnel = if self.interface.is_degenerate() {
-            0.0
+            Vec3::ZERO
         } else {
             self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs())
         };
@@ -224,13 +242,8 @@ impl Lobe for Dielectric {
                 return None;
             }
 
-            let (brdf, density) = microfacet::torrance_sparrow(
-                &microfacet,
-                wo,
-                wi,
-                microfacet_normal,
-                Vec3::splat(fresnel),
-            );
+            let (brdf, density) =
+                microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
 
             Some(Sample {
                 lobe_type: LobeType::Dielectric,
@@ -278,13 +291,8 @@ impl Lobe for Dielectric {
             let fresnel =
                 self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
             let (p_reflect, _) = self.branch_probabilities(fresnel);
-            let (_, density) = microfacet::torrance_sparrow(
-                &microfacet,
-                wo,
-                wi,
-                microfacet_normal,
-                Vec3::splat(fresnel),
-            );
+            let (_, density) =
+                microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
             density * p_reflect
         } else {
             let ior = self.refractive_ior(wo);
@@ -317,6 +325,15 @@ impl From<&Material> for Dielectric {
             roughness: material.specular_roughness,
             roughness_anisotropy: material.specular_roughness_anisotropy,
             rotation: material.specular_rotation,
+            thin_film: ThinFilm::new(
+                material.thin_film_weight,
+                material.thin_film_thickness,
+                material.thin_film_ior,
+            ),
+            weighted_specular_ior: Ior(material.specular_ior)
+                .weighted(material.specular_weight)
+                .0,
+            thin_film_outer_ior: 1.0 + material.coat_weight * (material.coat_ior - 1.0),
         }
     }
 }

@@ -572,3 +572,103 @@ fn bsdf_glass_with_coat_standard() {
     standard_test(&Bsdf::new(&m, view_dir(0.5)))
         .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(999));
 }
+
+#[test]
+fn dielectric_reflection_thin_film() {
+    let m = Material {
+        specular_roughness: 0.3,
+        thin_film_weight: 1.0,
+        thin_film_thickness: 0.5,
+        thin_film_ior: 1.4,
+        ..Material::default()
+    };
+    standard_test(&Dielectric::from(&m))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(60));
+}
+
+#[test]
+fn metal_thin_film() {
+    let m = Material {
+        base_metalness: 1.0,
+        specular_roughness: 0.3,
+        thin_film_weight: 1.0,
+        thin_film_thickness: 0.3,
+        thin_film_ior: 1.3,
+        ..Material::default()
+    };
+    standard_test(&Metal::from(&m)).run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(61));
+}
+
+#[test]
+fn bsdf_metal_thin_film_with_coat() {
+    let m = Material {
+        base_color: Vec3::new(0.9, 0.7, 0.3),
+        base_metalness: 1.0,
+        specular_roughness: 0.3,
+        coat_weight: 0.6,
+        coat_ior: 1.6,
+        coat_roughness: 0.2,
+        thin_film_weight: 1.0,
+        thin_film_thickness: 0.4,
+        thin_film_ior: 1.35,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.6)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(62));
+}
+
+/// Thin-film reflectance must never exceed 1 or fall below 0, and should reduce back to the
+/// bare Fresnel term once the film weight is zero.
+#[test]
+fn thin_film_reflectance_bounds_and_disable() {
+    use crate::thin_film::{RGB_WAVELENGTHS_NM, thin_film_and_base_reflectance};
+
+    for cos_theta_i in [0.05, 0.3, 0.7, 1.0] {
+        let result = thin_film_and_base_reflectance(
+            cos_theta_i,
+            1.0,
+            1.4,
+            1.5,
+            Vec3::new(0.9, 0.7, 0.3),
+            Vec3::ONE,
+            true,
+            true,
+            500.0,
+            RGB_WAVELENGTHS_NM,
+        );
+
+        for channel in 0..3 {
+            assert!(
+                (0.0..=1.0).contains(&result.dielectric[channel]),
+                "dielectric reflectance out of bounds: {:?}",
+                result.dielectric
+            );
+            assert!(
+                (0.0..=1.0).contains(&result.metal[channel]),
+                "metal reflectance out of bounds: {:?}",
+                result.metal
+            );
+        }
+    }
+
+    let m = Material {
+        specular_roughness: 0.3,
+        thin_film_weight: 0.0,
+        thin_film_thickness: 0.5,
+        thin_film_ior: 1.4,
+        ..Material::default()
+    };
+    let with_disabled_thin_film = Dielectric::from(&m);
+    let mut m_no_thin_film = m;
+    m_no_thin_film.thin_film_thickness = 0.0;
+    let without_thin_film_field = Dielectric::from(&m_no_thin_film);
+
+    let wo = view_dir(0.6);
+    let wi = view_dir(0.8);
+    let a = with_disabled_thin_film.eval(wo, wi);
+    let b = without_thin_film_field.eval(wo, wi);
+    assert!(
+        (a - b).abs().max_element() < 1e-6,
+        "zero thin-film weight should match no thin film at all: {a:?} vs {b:?}"
+    );
+}

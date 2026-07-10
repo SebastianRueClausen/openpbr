@@ -6,10 +6,11 @@ use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
+use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 
 /// F82-tint Schlick model. OpenPBR Eq. (30).
-fn reflectance(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
+fn schlick_reflectance(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
     fn schlick(f0: Vec3, cos_theta: f32) -> Vec3 {
         let t = (1.0 - cos_theta).max(0.0);
         f0 + (Vec3::ONE - f0) * t.powi(5)
@@ -29,9 +30,17 @@ fn brdf_and_density(
     wi: Vec3,
     f0: Vec3,
     tint: Vec3,
+    thin_film: &ThinFilm,
+    thin_film_exterior_ior: f32,
 ) -> (Vec3, f32) {
     let cos_theta = wo.dot(microfacet_normal).abs();
-    let fresnel = reflectance(cos_theta, f0, tint);
+    let fresnel = thin_film.blend_metal(
+        schlick_reflectance(cos_theta, f0, tint),
+        cos_theta,
+        thin_film_exterior_ior,
+        f0,
+        tint,
+    );
     microfacet::torrance_sparrow(microfacet, wo, wi, microfacet_normal, fresnel)
 }
 
@@ -59,6 +68,11 @@ pub struct Metal {
     /// The rotation of the microfacets in percentage. That is, they are rotated rotated aroud
     /// the normal by angle `2 * PI * rotation`. Only relevant if `roughness_anisotropy > 0`.
     pub rotation: f32,
+    /// Thin-film iridescence sitting on top of the metal's own Fresnel reflectance.
+    pub thin_film: ThinFilm,
+    /// Absolute IOR of the medium above the metal surface: vacuum, or blended towards the coat's
+    /// IOR by `coat_weight` if a coat is present.
+    pub thin_film_exterior_ior: f32,
 }
 
 impl Metal {
@@ -84,7 +98,16 @@ impl Lobe for Metal {
         let microfacet_normal = (wo + wi).normalize();
         let (f0, tint) = self.f0_tint();
 
-        let (brdf, _) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (brdf, _) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            &self.thin_film,
+            self.thin_film_exterior_ior,
+        );
 
         brdf
     }
@@ -106,7 +129,16 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        let (brdf, density) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (brdf, density) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            &self.thin_film,
+            self.thin_film_exterior_ior,
+        );
 
         Some(Sample {
             lobe_type: LobeType::Metal,
@@ -129,7 +161,16 @@ impl Lobe for Metal {
 
         let microfacet_normal = (wo + wi).normalize();
         let (f0, tint) = self.f0_tint();
-        let (_, density) = brdf_and_density(&microfacet, microfacet_normal, wo, wi, f0, tint);
+        let (_, density) = brdf_and_density(
+            &microfacet,
+            microfacet_normal,
+            wo,
+            wi,
+            f0,
+            tint,
+            &self.thin_film,
+            self.thin_film_exterior_ior,
+        );
 
         density
     }
@@ -140,7 +181,14 @@ impl Lobe for Metal {
         }
 
         let (f0, tint) = self.f0_tint();
-        reflectance(wo.cos_theta().abs(), f0, tint)
+        let cos_theta = wo.cos_theta().abs();
+        self.thin_film.blend_metal(
+            schlick_reflectance(cos_theta, f0, tint),
+            cos_theta,
+            self.thin_film_exterior_ior,
+            f0,
+            tint,
+        )
     }
 }
 
@@ -154,6 +202,12 @@ impl From<&Material> for Metal {
             roughness: material.specular_roughness,
             roughness_anisotropy: material.specular_roughness_anisotropy,
             rotation: material.specular_rotation,
+            thin_film: ThinFilm::new(
+                material.thin_film_weight,
+                material.thin_film_thickness,
+                material.thin_film_ior,
+            ),
+            thin_film_exterior_ior: 1.0 + material.coat_weight * (material.coat_ior - 1.0),
         }
     }
 }

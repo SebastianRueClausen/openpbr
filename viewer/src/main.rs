@@ -10,12 +10,12 @@ use eframe::{
 };
 use egui_file_dialog::FileDialog;
 use glam::{Mat4, Vec3};
-use obj::{load_obj, Obj};
+use obj::{Obj, load_obj};
 
 use std::path::PathBuf;
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
 };
 use std::{fs::File, thread};
 use std::{io::BufReader, thread::JoinHandle};
@@ -937,6 +937,12 @@ fn show_material_info(ui: &mut egui::Ui, m: &openpbr::Material) {
         color_label(ui, "Color", m.fuzz_color);
         ui.label(format!("Roughness: {:.2}", m.fuzz_roughness));
     });
+
+    ui.collapsing("Thin-Film", |ui| {
+        ui.label(format!("Weight: {:.2}", m.thin_film_weight));
+        ui.label(format!("Weight: {:.2}", m.thin_film_thickness));
+        ui.label(format!("IOR: {:.2}", m.thin_film_ior));
+    });
 }
 
 fn main() -> eframe::Result {
@@ -1102,6 +1108,14 @@ impl eframe::App for Viewer {
                     ui.add(egui::Slider::new(&mut m.fuzz_roughness, 0.0..=1.0).text("Roughness"));
                 });
 
+                ui.collapsing("Thin-Film", |ui| {
+                    ui.add(egui::Slider::new(&mut m.thin_film_weight, 0.0..=1.0).text("Weight"));
+                    ui.add(
+                        egui::Slider::new(&mut m.thin_film_thickness, 1.0..=5.0).text("Thickness"),
+                    );
+                    ui.add(egui::Slider::new(&mut m.thin_film_ior, 1.0..=3.0).text("IOR"));
+                });
+
                 ui.separator();
                 ui.heading("Render");
 
@@ -1131,7 +1145,9 @@ impl eframe::App for Viewer {
                     });
                 });
 
-                if ui.button("Render").clicked() && let Some(model) = self.model.clone() {
+                if ui.button("Render").clicked()
+                    && let Some(model) = self.model.clone()
+                {
                     let progress = Progress::default();
 
                     let config = self.config.clone();
@@ -1256,7 +1272,9 @@ impl eframe::App for Viewer {
                                 egui::Color32::WHITE,
                             );
 
-                            if let Some(pointer) = ui.pointer_interact_pos() && image_rect.contains(pointer) {
+                            if let Some(pointer) = ui.pointer_interact_pos()
+                                && image_rect.contains(pointer)
+                            {
                                 let width = self.renders[index].config.width as u32;
                                 let height = self.renders[index].config.height as u32;
 
