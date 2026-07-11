@@ -112,24 +112,21 @@ pub struct Dielectric {
 }
 
 impl Dielectric {
-    /// Fresnel reflectance at the interface for a ray incident from the given side.
-    fn fresnel(&self, from_outside: bool, cos_theta: f32) -> Vec3 {
-        let standard = Vec3::splat(
+    fn reflectance(&self, from_outside: bool, cos_theta: f32) -> Vec3 {
+        let base = Vec3::splat(
             self.interface
                 .relative_ior(from_outside)
                 .reflectance(cos_theta),
         );
 
-        // The thin film sits right at the specular interface: whichever medium the ray is
-        // coming from is "exterior", and the specular interface's own IOR is "base".
-        let (eta_exterior, eta_base) = if from_outside {
+        let (outer_ior, inner_ior) = if from_outside {
             (self.thin_film_outer_ior, self.weighted_specular_ior)
         } else {
             (self.weighted_specular_ior, self.thin_film_outer_ior)
         };
 
         self.thin_film
-            .blend_dielectric(standard, cos_theta, eta_exterior, eta_base)
+            .blend_dielectric(base, cos_theta, outer_ior, inner_ior)
     }
 
     /// Relative IOR for refraction, depending on which side `wo` is incident from.
@@ -158,14 +155,14 @@ impl Dielectric {
     /// Albedo contributed by the reflections.
     pub(super) fn reflected_albedo(&self, wo: Vec3) -> Vec3 {
         let cos_theta = wo.cos_theta().abs();
-        let fresnel = self.fresnel(wo.is_in_upper_hemisphere(), cos_theta);
+        let fresnel = self.reflectance(wo.is_in_upper_hemisphere(), cos_theta);
         self.specular_color * fresnel
     }
 
     /// Albedo contributed by the transmissions.
     pub(super) fn transmitted_albedo(&self, wo: Vec3) -> Vec3 {
         let cos_theta = wo.cos_theta().abs();
-        let fresnel = self.fresnel(wo.is_in_upper_hemisphere(), cos_theta);
+        let fresnel = self.reflectance(wo.is_in_upper_hemisphere(), cos_theta);
         tint(self.transmission_color, self.transmission_depth)
             * self.transmission_weight
             * (Vec3::ONE - fresnel).clamp(Vec3::ZERO, Vec3::ONE)
@@ -193,7 +190,7 @@ impl Lobe for Dielectric {
             }
 
             let fresnel =
-                self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
+                self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
             let (brdf, _) =
                 microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
             brdf * self.specular_color
@@ -204,7 +201,7 @@ impl Lobe for Dielectric {
             };
 
             let fresnel =
-                self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
+                self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
             let (btdf, _) =
                 transmission_bsdf_and_density(&microfacet, microfacet_normal, wo, wi, ior, fresnel);
             btdf * tint(self.transmission_color, self.transmission_depth) * self.transmission_weight
@@ -228,7 +225,7 @@ impl Lobe for Dielectric {
         let fresnel = if self.interface.is_degenerate() {
             Vec3::ZERO
         } else {
-            self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs())
+            self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs())
         };
 
         let (p_reflect, p_transmit) = self.branch_probabilities(fresnel);
@@ -289,7 +286,7 @@ impl Lobe for Dielectric {
             }
 
             let fresnel =
-                self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
+                self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
             let (p_reflect, _) = self.branch_probabilities(fresnel);
             let (_, density) =
                 microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
@@ -301,7 +298,7 @@ impl Lobe for Dielectric {
             };
 
             let fresnel =
-                self.fresnel(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
+                self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs());
             let (_, p_transmit) = self.branch_probabilities(fresnel);
             let (_, density) =
                 transmission_bsdf_and_density(&microfacet, microfacet_normal, wo, wi, ior, fresnel);
