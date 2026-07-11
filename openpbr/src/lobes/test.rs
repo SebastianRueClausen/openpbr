@@ -621,32 +621,31 @@ fn bsdf_metal_thin_film_with_coat() {
 /// bare Fresnel term once the film weight is zero.
 #[test]
 fn thin_film_reflectance_bounds_and_disable() {
-    use crate::thin_film::{RGB_WAVELENGTHS_NM, thin_film_and_base_reflectance};
+    use crate::thin_film::{RGB_WAVELENGTHS_NM, dielectric_reflectance, metal_reflectance};
 
     for cos_theta_i in [0.05, 0.3, 0.7, 1.0] {
-        let result = thin_film_and_base_reflectance(
+        let dielectric =
+            dielectric_reflectance(cos_theta_i, 1.0, 1.4, 1.5, 500.0, RGB_WAVELENGTHS_NM);
+        let metal = metal_reflectance(
             cos_theta_i,
             1.0,
             1.4,
-            1.5,
             Vec3::new(0.9, 0.7, 0.3),
             Vec3::ONE,
-            true,
-            true,
             500.0,
             RGB_WAVELENGTHS_NM,
         );
 
         for channel in 0..3 {
             assert!(
-                (0.0..=1.0).contains(&result.dielectric[channel]),
+                (0.0..=1.0).contains(&dielectric[channel]),
                 "dielectric reflectance out of bounds: {:?}",
-                result.dielectric
+                dielectric
             );
             assert!(
-                (0.0..=1.0).contains(&result.metal[channel]),
+                (0.0..=1.0).contains(&metal[channel]),
                 "metal reflectance out of bounds: {:?}",
-                result.metal
+                metal
             );
         }
     }

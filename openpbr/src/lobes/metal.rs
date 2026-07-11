@@ -10,7 +10,7 @@ use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 
 /// F82-tint Schlick model. OpenPBR Eq. (30).
-fn schlick_reflectance(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
+fn reflectance(cos_theta: f32, f0: Vec3, tint: Vec3) -> Vec3 {
     fn schlick(f0: Vec3, cos_theta: f32) -> Vec3 {
         let t = (1.0 - cos_theta).max(0.0);
         f0 + (Vec3::ONE - f0) * t.powi(5)
@@ -35,7 +35,7 @@ fn brdf_and_density(
 ) -> (Vec3, f32) {
     let cos_theta = wo.dot(microfacet_normal).abs();
     let fresnel = thin_film.blend_metal(
-        schlick_reflectance(cos_theta, f0, tint),
+        reflectance(cos_theta, f0, tint),
         cos_theta,
         thin_film_exterior_ior,
         f0,
@@ -183,7 +183,7 @@ impl Lobe for Metal {
         let (f0, tint) = self.f0_tint();
         let cos_theta = wo.cos_theta().abs();
         self.thin_film.blend_metal(
-            schlick_reflectance(cos_theta, f0, tint),
+            reflectance(cos_theta, f0, tint),
             cos_theta,
             self.thin_film_exterior_ior,
             f0,
