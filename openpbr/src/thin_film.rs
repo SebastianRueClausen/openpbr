@@ -9,7 +9,7 @@ use glam::Vec3;
 use num_complex::Complex32 as Complex;
 
 use crate::consts::DENOM_TOLERANCE;
-use crate::ior::{self, Ior, Polarized};
+use crate::ior::{self, ComplexIor, Ior, Polarized};
 
 const RGB_WAVELENGTHS_NM: Vec3 = Vec3::new(620.0, 540.0, 450.0);
 
@@ -35,73 +35,6 @@ impl<T: Copy> BeamSplitting<Polarized<T>> {
             t: self.t.p,
         }
     }
-}
-
-/// Cosine of the refraction angle predicted by Snell's law.
-fn refracted_cos_theta(cos_theta: f32, outer_ior: Ior, inner_ior: Complex) -> Complex {
-    let sin_theta = (1.0 - cos_theta.powi(2)).max(0.0).sqrt();
-    let ior_ratio = if inner_ior.norm_sqr() < 1e-8 {
-        Complex::ONE
-    } else {
-        outer_ior.0 / inner_ior
-    };
-
-    let refracted_sin_theta = ior_ratio * sin_theta;
-    let refracted_cos_theta = (Complex::ONE - refracted_sin_theta.powi(2)).sqrt();
-    refracted_cos_theta * (inner_ior * refracted_cos_theta).im.signum()
-}
-
-fn polarized_reflection_coefficient(
-    cos_theta: f32,
-    outer_ior: Ior,
-    inner_ior: Complex,
-) -> Polarized<Complex> {
-    fn reflection_coefficient(a: Complex, b: Complex) -> Complex {
-        let denom = a + b;
-        if denom.norm_sqr() < 1e-8 {
-            Complex::ONE
-        } else {
-            (a - b) / denom
-        }
-    }
-
-    let refracted_cos_theta = refracted_cos_theta(cos_theta, outer_ior, inner_ior);
-    Polarized {
-        s: reflection_coefficient(
-            (outer_ior.0 * cos_theta).into(),
-            inner_ior * refracted_cos_theta,
-        ),
-        p: reflection_coefficient(inner_ior * cos_theta, refracted_cos_theta * outer_ior.0),
-    }
-}
-
-/// Fresnel amplitude reflection and transmission coefficients. This is only the real component,
-/// which is all we need.
-fn polarized_reflection_and_transmission_coefficients(
-    cos_theta: f32,
-    outer_ior: Ior,
-    inner_ior: Ior,
-) -> (BeamSplitting<Polarized<f32>>, f32) {
-    let sin_theta = (1.0 - cos_theta.powi(2)).max(0.0).sqrt();
-    let refracted_sin_theta = (outer_ior / inner_ior).0 * sin_theta;
-
-    if refracted_sin_theta >= 1.0 {
-        // Total internal reflection.
-        return (
-            BeamSplitting {
-                r: Polarized { s: 1.0, p: 1.0 },
-                t: Polarized { s: 0.0, p: 0.0 },
-            },
-            0.0,
-        );
-    }
-
-    let refracted_cos_theta = (1.0 - refracted_sin_theta.powi(2)).max(0.0).sqrt();
-
-    let r = ior::reflection_coefficient(outer_ior, inner_ior, cos_theta, refracted_cos_theta);
-    let t = ior::transmission_coefficient(outer_ior, inner_ior, cos_theta, refracted_cos_theta);
-
-    (BeamSplitting { r, t }, refracted_cos_theta)
 }
 
 /// Extra distance a beam that bounces once inside the film travels, relative to a beam reflected
@@ -144,45 +77,6 @@ fn airy_summation_reflectance(
     (Complex::new(entering.r, 0.0) + multiply_reflected_term).norm_sqr()
 }
 
-/// Unpolarized reflectance, or the average of the s- and p-polarized Airy reflectances.
-fn unpolarized_reflectance(
-    entering: BeamSplitting<Polarized<f32>>,
-    exiting: BeamSplitting<Polarized<f32>>,
-    base_reflectance: Polarized<Complex>,
-    phase: f32,
-) -> f32 {
-    let s = airy_summation_reflectance(
-        entering.s_component(),
-        exiting.s_component(),
-        base_reflectance.s,
-        phase,
-    );
-    let p = airy_summation_reflectance(
-        entering.p_component(),
-        exiting.p_component(),
-        base_reflectance.p,
-        phase,
-    );
-    0.5 * (s + p)
-}
-
-/// Recovers a complex IOR (`n + ik`) from OpenPBR's metal parameterization, normal-incidence
-/// reflectance `f0` ("reflectivity") and near-grazing tint `f82` ("edge tint") via Ole
-/// Gulbrandsen's "Artist Friendly Metallic Fresnel" method
-/// (<https://jcgt.org/published/0003/04/03/>).
-fn metallic_ior(f0: f32, f82: f32) -> Complex {
-    let f0 = f0.clamp(0.0, 0.99);
-
-    let n_min = (1.0 - f0) / (1.0 + f0);
-    let n_max = (1.0 + f0.sqrt()) / (1.0 - f0.sqrt());
-    let n = n_max + f82 * (n_min - n_max);
-
-    let k_sq = ((n + 1.0).powi(2) * f0 - (n - 1.0).powi(2)) / (1.0 - f0);
-    let k = k_sq.max(0.0).sqrt();
-
-    Complex::new(n, k)
-}
-
 enum FilmEntry {
     /// Total internal reflection at the outer face of the film, so none of the incident light
     /// enters the film and reaches the base underneath.
@@ -191,7 +85,7 @@ enum FilmEntry {
         entering: BeamSplitting<Polarized<f32>>,
         exiting: BeamSplitting<Polarized<f32>>,
         film_ior: Ior,
-        film_cos_theta: f32,
+        refracted_cos_theta: f32,
         /// Optical path difference for one round trip inside the film.
         opd: f32,
     },
@@ -199,19 +93,22 @@ enum FilmEntry {
 
 impl FilmEntry {
     fn new(cos_theta: f32, outer_ior: Ior, film_ior: Ior, thickness_nm: f32) -> Self {
-        let (entering, film_cos_theta) =
-            polarized_reflection_and_transmission_coefficients(cos_theta, outer_ior, film_ior);
-
-        if film_cos_theta <= 0.0 {
+        let Some(refracted_cos_theta) = (film_ior / outer_ior).refracted_cos_theta(cos_theta)
+        else {
             return Self::TotalInternalReflection;
-        }
+        };
+
+        let entering = BeamSplitting {
+            r: ior::reflection_coefficient(outer_ior, film_ior, cos_theta, refracted_cos_theta),
+            t: ior::transmission_coefficient(outer_ior, film_ior, cos_theta, refracted_cos_theta),
+        };
 
         let exiting = {
             // The reflection/transmission coefficients going from the thin film to the outer
             // medium. This appears to be what people do here. I believe that the reflectance is
             // from the Stokes relations. The transmission scale is to conserve energy.
             let transmission_scale =
-                (film_ior.0 * film_cos_theta) / (outer_ior.0 * cos_theta.max(DENOM_TOLERANCE));
+                (film_ior.0 * refracted_cos_theta) / (outer_ior.0 * cos_theta.max(DENOM_TOLERANCE));
             BeamSplitting {
                 r: Polarized {
                     s: -entering.r.s,
@@ -228,17 +125,17 @@ impl FilmEntry {
             entering,
             exiting,
             film_ior,
-            film_cos_theta,
-            opd: optical_path_difference(film_ior, thickness_nm, film_cos_theta),
+            refracted_cos_theta,
+            opd: optical_path_difference(film_ior, thickness_nm, refracted_cos_theta),
         }
     }
 
-    fn reflectance(&self, wavelengths_nm: Vec3, base_iors: [Complex; 3]) -> Vec3 {
+    fn reflectance(&self, wavelengths_nm: Vec3, base_iors: [ComplexIor; 3]) -> Vec3 {
         let Self::Entered {
             entering,
             exiting,
             film_ior,
-            film_cos_theta,
+            refracted_cos_theta: film_cos_theta,
             opd,
         } = *self
         else {
@@ -247,9 +144,24 @@ impl FilmEntry {
 
         Vec3::from_array(array::from_fn(|channel| {
             let base_reflectance =
-                polarized_reflection_coefficient(film_cos_theta, film_ior, base_iors[channel]);
+                base_iors[channel].reflection_coefficient(film_ior, film_cos_theta);
             let phase = round_trip_phase(opd, wavelengths_nm[channel]);
-            unpolarized_reflectance(entering, exiting, base_reflectance, phase)
+
+            let s = airy_summation_reflectance(
+                entering.s_component(),
+                exiting.s_component(),
+                base_reflectance.s,
+                phase,
+            );
+
+            let p = airy_summation_reflectance(
+                entering.p_component(),
+                exiting.p_component(),
+                base_reflectance.p,
+                phase,
+            );
+
+            0.5 * (s + p)
         }))
     }
 }
@@ -261,9 +173,8 @@ pub fn dielectric_reflectance(
     base_ior: Ior,
     thickness_nm: f32,
 ) -> Vec3 {
-    let base_ior = Complex::new(base_ior.0, 0.0);
     FilmEntry::new(cos_theta, outer_ior, film_ior, thickness_nm)
-        .reflectance(RGB_WAVELENGTHS_NM, [base_ior; 3])
+        .reflectance(RGB_WAVELENGTHS_NM, [base_ior.into(); 3])
 }
 
 pub fn metal_reflectance(
@@ -274,7 +185,8 @@ pub fn metal_reflectance(
     tint: Vec3,
     thickness_nm: f32,
 ) -> Vec3 {
-    let base_iors = array::from_fn(|channel| metallic_ior(f0[channel], tint[channel]));
+    let base_iors =
+        array::from_fn(|channel| ComplexIor::from_metal_reflectance(f0[channel], tint[channel]));
     FilmEntry::new(cos_theta, outer_ior, film_ior, thickness_nm)
         .reflectance(RGB_WAVELENGTHS_NM, base_iors)
 }

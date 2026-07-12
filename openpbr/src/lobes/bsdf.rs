@@ -295,7 +295,7 @@ fn compute_weights(
         // Internal reflections for a smooth specular base.
         let internal_specular = coat_ior.reflectance(wo.cos_theta().abs());
 
-        let f0 = coat_base_interface.ior.f0();
+        let f0 = coat_base_interface.ior.normal_reflectance();
 
         // OpenPBR Eq. (69).
         // Estimate the roughness of the dielectric base.
