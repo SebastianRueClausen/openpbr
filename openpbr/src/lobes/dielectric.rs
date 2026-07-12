@@ -103,30 +103,12 @@ pub struct Dielectric {
     pub rotation: f32,
     /// Thin-film iridescence sitting on top of the interface's own Fresnel reflectance.
     pub thin_film: ThinFilm,
-    /// Absolute (weighted) IOR of the specular interface itself, used as one side of the thin
-    /// film depending on which direction it's hit from.
-    pub weighted_specular_ior: f32,
-    /// Absolute IOR of the medium on the other side of the specular interface: vacuum, or
-    /// blended towards the coat's IOR by `coat_weight` if a coat is present.
-    pub thin_film_outer_ior: f32,
 }
 
 impl Dielectric {
     fn reflectance(&self, from_outside: bool, cos_theta: f32) -> Vec3 {
-        let base = Vec3::splat(
-            self.interface
-                .relative_ior(from_outside)
-                .reflectance(cos_theta),
-        );
-
-        let (outer_ior, inner_ior) = if from_outside {
-            (self.thin_film_outer_ior, self.weighted_specular_ior)
-        } else {
-            (self.weighted_specular_ior, self.thin_film_outer_ior)
-        };
-
-        self.thin_film
-            .blend_dielectric(base, cos_theta, outer_ior, inner_ior)
+        self.interface
+            .reflectance(from_outside, cos_theta, &self.thin_film)
     }
 
     /// Relative IOR for refraction, depending on which side `wo` is incident from.
@@ -325,12 +307,8 @@ impl From<&Material> for Dielectric {
             thin_film: ThinFilm::new(
                 material.thin_film_weight,
                 material.thin_film_thickness,
-                material.thin_film_ior,
+                Ior(material.thin_film_ior),
             ),
-            weighted_specular_ior: Ior(material.specular_ior)
-                .weighted(material.specular_weight)
-                .0,
-            thin_film_outer_ior: 1.0 + material.coat_weight * (material.coat_ior - 1.0),
         }
     }
 }

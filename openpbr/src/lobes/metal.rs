@@ -2,8 +2,10 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
+use super::layering::coat_outer_ior;
 use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
+use crate::ior::Ior;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
 use crate::thin_film::ThinFilm;
@@ -31,13 +33,13 @@ fn brdf_and_density(
     f0: Vec3,
     tint: Vec3,
     thin_film: &ThinFilm,
-    thin_film_exterior_ior: f32,
+    outer_ior: Ior,
 ) -> (Vec3, f32) {
     let cos_theta = wo.dot(microfacet_normal).abs();
     let fresnel = thin_film.blend_metal(
         reflectance(cos_theta, f0, tint),
         cos_theta,
-        thin_film_exterior_ior,
+        outer_ior,
         f0,
         tint,
     );
@@ -72,7 +74,7 @@ pub struct Metal {
     pub thin_film: ThinFilm,
     /// Absolute IOR of the medium above the metal surface: vacuum, or blended towards the coat's
     /// IOR by `coat_weight` if a coat is present.
-    pub thin_film_exterior_ior: f32,
+    pub outer_ior: Ior,
 }
 
 impl Metal {
@@ -106,7 +108,7 @@ impl Lobe for Metal {
             f0,
             tint,
             &self.thin_film,
-            self.thin_film_exterior_ior,
+            self.outer_ior,
         );
 
         brdf
@@ -137,7 +139,7 @@ impl Lobe for Metal {
             f0,
             tint,
             &self.thin_film,
-            self.thin_film_exterior_ior,
+            self.outer_ior,
         );
 
         Some(Sample {
@@ -169,7 +171,7 @@ impl Lobe for Metal {
             f0,
             tint,
             &self.thin_film,
-            self.thin_film_exterior_ior,
+            self.outer_ior,
         );
 
         density
@@ -185,7 +187,7 @@ impl Lobe for Metal {
         self.thin_film.blend_metal(
             reflectance(cos_theta, f0, tint),
             cos_theta,
-            self.thin_film_exterior_ior,
+            self.outer_ior,
             f0,
             tint,
         )
@@ -205,9 +207,9 @@ impl From<&Material> for Metal {
             thin_film: ThinFilm::new(
                 material.thin_film_weight,
                 material.thin_film_thickness,
-                material.thin_film_ior,
+                Ior(material.thin_film_ior),
             ),
-            thin_film_exterior_ior: 1.0 + material.coat_weight * (material.coat_ior - 1.0),
+            outer_ior: coat_outer_ior(material),
         }
     }
 }

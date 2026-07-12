@@ -621,14 +621,16 @@ fn bsdf_metal_thin_film_with_coat() {
 /// bare Fresnel term once the film weight is zero.
 #[test]
 fn thin_film_reflectance_bounds_and_disable() {
+    use crate::ior::Ior;
     use crate::thin_film::{dielectric_reflectance, metal_reflectance};
 
     for cos_theta_i in [0.05, 0.3, 0.7, 1.0] {
-        let dielectric = dielectric_reflectance(cos_theta_i, 1.0, 1.4, 1.5, 500.0);
+        let dielectric =
+            dielectric_reflectance(cos_theta_i, Ior(1.0), Ior(1.4), Ior(1.5), 500.0);
         let metal = metal_reflectance(
             cos_theta_i,
-            1.0,
-            1.4,
+            Ior(1.0),
+            Ior(1.4),
             Vec3::new(0.9, 0.7, 0.3),
             Vec3::ONE,
             500.0,

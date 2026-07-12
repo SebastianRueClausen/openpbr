@@ -44,13 +44,16 @@ impl Ior {
     pub fn reflectance(self, cos_theta: f32) -> f32 {
         let sin_theta_sq = 1.0 - cos_theta.powi(2);
         let sin_theta_sq = sin_theta_sq / self.0.powi(2);
+
         if sin_theta_sq >= 1.0 {
             return 1.0;
         }
-        let cos_theta_t = (1.0 - sin_theta_sq).sqrt();
-        let par = (self.0 * cos_theta - cos_theta_t) / (self.0 * cos_theta + cos_theta_t);
-        let per = (cos_theta - self.0 * cos_theta_t) / (cos_theta + self.0 * cos_theta_t);
-        0.5 * (per.powi(2) + par.powi(2))
+
+        let refracted_cos_theta = (1.0 - sin_theta_sq).sqrt();
+        let Polarized { s, p } =
+            reflection_coefficient(self, Self::VACUUM, cos_theta, refracted_cos_theta);
+
+        0.5 * (s.powi(2) + p.powi(2))
     }
 
     /// Cosine-weighted hemispherical average of the dielectric Fresnel reflectance.
@@ -100,6 +103,34 @@ impl Ior {
     }
 }
 
+pub fn reflection_coefficient(
+    Ior(outer_ior): Ior,
+    Ior(inner_ior): Ior,
+    cos_theta: f32,
+    refracted_cos_theta: f32,
+) -> Polarized<f32> {
+    Polarized {
+        s: (outer_ior * cos_theta - inner_ior * refracted_cos_theta)
+            / (outer_ior * cos_theta + inner_ior * refracted_cos_theta).max(DENOM_TOLERANCE),
+        p: (inner_ior * cos_theta - outer_ior * refracted_cos_theta)
+            / (inner_ior * cos_theta + outer_ior * refracted_cos_theta).max(DENOM_TOLERANCE),
+    }
+}
+
+pub fn transmission_coefficient(
+    Ior(outer_ior): Ior,
+    Ior(inner_ior): Ior,
+    cos_theta: f32,
+    refracted_cos_theta: f32,
+) -> Polarized<f32> {
+    Polarized {
+        s: (2.0 * outer_ior * cos_theta)
+            / (outer_ior * cos_theta + inner_ior * refracted_cos_theta).max(DENOM_TOLERANCE),
+        p: (2.0 * outer_ior * cos_theta)
+            / (inner_ior * cos_theta + outer_ior * refracted_cos_theta).max(DENOM_TOLERANCE),
+    }
+}
+
 impl core::ops::Div for Ior {
     type Output = Ior;
 
@@ -115,6 +146,12 @@ impl From<f32> for Ior {
     fn from(ratio: f32) -> Self {
         Self(ratio)
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Polarized<T> {
+    pub s: T,
+    pub p: T,
 }
 
 #[test]
