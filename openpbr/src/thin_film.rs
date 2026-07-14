@@ -9,9 +9,7 @@ use glam::Vec3;
 use num_complex::Complex32 as Complex;
 
 use crate::consts::DENOM_TOLERANCE;
-use crate::ior::{self, ComplexIor, Ior, Polarized};
-
-const RGB_WAVELENGTHS_NM: Vec3 = Vec3::new(620.0, 540.0, 450.0);
+use crate::optics::{self, ComplexIor, Ior, Polarized, RGB_WAVELENGTHS_NM, RgbIor};
 
 /// Amplitude reflection and transmission coefficients at an interface, for light traveling in one
 /// direction.
@@ -99,8 +97,13 @@ impl FilmEntry {
         };
 
         let entering = BeamSplitting {
-            r: ior::reflection_coefficient(outer_ior, film_ior, cos_theta, refracted_cos_theta),
-            t: ior::transmission_coefficient(outer_ior, film_ior, cos_theta, refracted_cos_theta),
+            r: optics::reflection_coefficient(outer_ior, film_ior, cos_theta, refracted_cos_theta),
+            t: optics::transmission_coefficient(
+                outer_ior,
+                film_ior,
+                cos_theta,
+                refracted_cos_theta,
+            ),
         };
 
         let exiting = {
@@ -170,11 +173,12 @@ pub fn dielectric_reflectance(
     cos_theta: f32,
     outer_ior: Ior,
     film_ior: Ior,
-    base_ior: Ior,
+    base_ior: RgbIor,
     thickness_nm: f32,
 ) -> Vec3 {
+    let base_iors = array::from_fn(|channel| base_ior.channel(channel).into());
     FilmEntry::new(cos_theta, outer_ior, film_ior, thickness_nm)
-        .reflectance(RGB_WAVELENGTHS_NM, [base_ior.into(); 3])
+        .reflectance(RGB_WAVELENGTHS_NM, base_iors)
 }
 
 pub fn metal_reflectance(
@@ -233,7 +237,7 @@ impl ThinFilm {
         standard: Vec3,
         cos_theta: f32,
         outer_ior: Ior,
-        inner_ior: Ior,
+        inner_ior: RgbIor,
     ) -> Vec3 {
         let presence = self.presence();
         if presence <= 0.0 {

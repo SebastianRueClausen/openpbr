@@ -1,9 +1,9 @@
 use crate::{
     Sampler,
-    ior::Ior,
     material::Material,
     math::{LocalRotation, SphericalCoordinates},
     microfacet::{self, Microfacet},
+    optics::Ior,
 };
 use glam::Vec3;
 use std::f32::consts::PI;

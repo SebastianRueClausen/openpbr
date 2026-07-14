@@ -920,6 +920,14 @@ fn show_material_info(ui: &mut egui::Ui, m: &openpbr::Material) {
         ui.label(format!("Weight: {:.2}", m.transmission_weight));
         color_label(ui, "Color", m.transmission_color);
         ui.label(format!("Depth: {:.2}", m.transmission_depth));
+        ui.label(format!(
+            "Dispersion: {:.2}",
+            m.transmission_dispersion_scale
+        ));
+        ui.label(format!(
+            "Abbe Number: {:.2}",
+            m.transmission_dispersion_abbe_number
+        ));
     });
 
     ui.collapsing("Coat", |ui| {
@@ -1077,6 +1085,14 @@ impl eframe::App for Viewer {
                         m.transmission_color = Vec3::from_array(c);
                     });
                     ui.add(egui::Slider::new(&mut m.transmission_depth, 0.0..=10.0).text("Depth"));
+                    ui.add(
+                        egui::Slider::new(&mut m.transmission_dispersion_scale, 0.0..=5.0)
+                            .text("Dispersion"),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut m.transmission_dispersion_abbe_number, 10.0..=95.0)
+                            .text("Abbe Number"),
+                    );
                 });
 
                 ui.collapsing("Coat", |ui| {

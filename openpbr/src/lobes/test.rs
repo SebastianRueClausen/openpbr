@@ -34,6 +34,9 @@ pub struct LobeTest<'a, L> {
     /// variance in the extremes of the distribution unless `sample_count` is very higher.
     /// Therefore, if it is pooled together, the variance will be averaged out.
     pub min_expected_freq: f32,
+    /// The view direction to test, or a random one from the upper hemisphere if `None`. Set it to
+    /// a direction below the surface to test a lobe as seen from inside.
+    pub wo: Option<Vec3>,
 }
 
 impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
@@ -139,7 +142,7 @@ impl<'a, B: Lobe + Sync> LobeTest<'a, B> {
     pub fn run(&self, rng: &mut impl rand::Rng) {
         let significance_level: f32 = 0.01;
 
-        let wo = uniform_hemisphere(rng.random());
+        let wo = self.wo.unwrap_or_else(|| uniform_hemisphere(rng.random()));
 
         let expected_freqs = self.integrated_freq_table(wo);
 
@@ -225,6 +228,7 @@ fn standard_test<'a, L: Lobe + Sync>(lobe: &'a L) -> LobeTest<'a, L> {
         phi_integrate_dim: 7,
         energy_integrate_dim: 7,
         min_expected_freq: 2.0,
+        wo: None,
     }
 }
 
@@ -621,12 +625,17 @@ fn bsdf_metal_thin_film_with_coat() {
 /// bare Fresnel term once the film weight is zero.
 #[test]
 fn thin_film_reflectance_bounds_and_disable() {
-    use crate::ior::Ior;
+    use crate::optics::{Ior, RgbIor};
     use crate::thin_film::{dielectric_reflectance, metal_reflectance};
 
     for cos_theta_i in [0.05, 0.3, 0.7, 1.0] {
-        let dielectric =
-            dielectric_reflectance(cos_theta_i, Ior(1.0), Ior(1.4), Ior(1.5), 500.0);
+        let dielectric = dielectric_reflectance(
+            cos_theta_i,
+            Ior(1.0),
+            Ior(1.4),
+            RgbIor::splat(Ior(1.5)),
+            500.0,
+        );
         let metal = metal_reflectance(
             cos_theta_i,
             Ior(1.0),
@@ -670,4 +679,255 @@ fn thin_film_reflectance_bounds_and_disable() {
         (a - b).abs().max_element() < 1e-6,
         "zero thin-film weight should match no thin film at all: {a:?} vs {b:?}"
     );
+}
+
+/// A dispersive material with `transmission_dispersion_scale` of `0.0` doesn't disperse at all,
+/// and must reduce exactly to the non-dispersive lobe.
+#[test]
+fn dielectric_dispersion_disabled() {
+    let m = Material {
+        specular_roughness: 0.3,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 0.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    let dispersive = Dielectric::from(&m);
+
+    let m_plain = Material {
+        transmission_dispersion_abbe_number: 0.0,
+        ..m
+    };
+    let plain = Dielectric::from(&m_plain);
+
+    let wo = view_dir(0.6);
+    for wi in [view_dir(0.8), -view_dir(0.4), -view_dir(0.9)] {
+        let a = dispersive.eval(wo, wi);
+        let b = plain.eval(wo, wi);
+        assert!(
+            (a - b).abs().max_element() < 1e-6,
+            "zero dispersion scale should match no dispersion: {a:?} vs {b:?}"
+        );
+        assert!((dispersive.density(wo, wi) - plain.density(wo, wi)).abs() < 1e-6);
+    }
+}
+
+/// Dispersion must actually split the channels: blue is refracted more strongly than red, so a
+/// given refracted direction can only be reached by one of them.
+#[test]
+fn dielectric_dispersion_splits_channels() {
+    let m = Material {
+        // Smooth enough that the channels barely overlap.
+        specular_roughness: 0.05,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    let lobe = Dielectric::from(&m);
+
+    let interface = lobe.interface.relative_ior(true);
+    let (red, blue) = (interface.channel(0), interface.channel(2));
+    assert!(
+        blue.0 > red.0,
+        "blue should see a higher index than red: {blue:?} vs {red:?}"
+    );
+
+    // Refract straight through a flat microfacet: each channel comes out at its own angle.
+    let wo = view_dir(0.5);
+    let normal = Vec3::Z;
+    let red_wi = red.inverse().refract(wo, normal).unwrap();
+    let blue_wi = blue.inverse().refract(wo, normal).unwrap();
+    assert!(
+        blue_wi.cos_theta().abs() > red_wi.cos_theta().abs(),
+        "blue should bend further towards the normal: {red_wi:?} vs {blue_wi:?}"
+    );
+
+    // Along red's refracted direction, red dominates; along blue's, blue does.
+    let along_red = lobe.eval(wo, red_wi);
+    let along_blue = lobe.eval(wo, blue_wi);
+    assert!(
+        along_red.x > along_red.z,
+        "red should dominate along its own refraction: {along_red:?}"
+    );
+    assert!(
+        along_blue.z > along_blue.x,
+        "blue should dominate along its own refraction: {along_blue:?}"
+    );
+}
+
+#[test]
+fn dielectric_transmission_dispersive() {
+    let m = Material {
+        specular_roughness: 0.3,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    standard_test(&Dielectric::from(&m))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(70));
+}
+
+#[test]
+fn dielectric_transmission_dispersive_smooth() {
+    let m = Material {
+        specular_roughness: 0.1,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    standard_test(&Dielectric::from(&m))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(71));
+}
+
+#[test]
+fn bsdf_glass_dispersive() {
+    let m = Material {
+        base_color: Vec3::ONE,
+        specular_roughness: 0.2,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    standard_test(&Bsdf::new(&m, view_dir(0.7)))
+        .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(72));
+}
+
+/// Seen from inside, the dielectric still reflects: light that hits the interface too steeply to
+/// escape is totally internally reflected. `sample` has always generated those directions, so
+/// `eval` and `density` have to agree that they exist.
+#[test]
+fn dielectric_internal_reflection() {
+    let m = Material {
+        specular_roughness: 0.3,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        ..Material::default()
+    };
+    let lobe = Dielectric::from(&m);
+
+    // Past the critical angle, everything is reflected back inside.
+    let wo = -view_dir(0.3);
+    let wi = -view_dir(0.3) * Vec3::new(-1.0, -1.0, 1.0);
+    assert!(
+        lobe.eval(wo, wi).min_element() > 0.0,
+        "total internal reflection should not vanish"
+    );
+    assert!(lobe.density(wo, wi) > 0.0);
+
+    LobeTest {
+        wo: Some(-view_dir(0.4)),
+        ..standard_test(&lobe)
+    }
+    .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(80));
+}
+
+#[test]
+fn dielectric_internal_reflection_dispersive() {
+    let m = Material {
+        specular_roughness: 0.3,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    LobeTest {
+        wo: Some(-view_dir(0.4)),
+        ..standard_test(&Dielectric::from(&m))
+    }
+    .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(81));
+}
+
+#[test]
+fn bsdf_glass_from_inside() {
+    let m = Material {
+        base_color: Vec3::ONE,
+        specular_roughness: 0.2,
+        specular_ior: 1.5,
+        transmission_weight: 1.0,
+        transmission_dispersion_scale: 1.0,
+        transmission_dispersion_abbe_number: 20.0,
+        ..Material::default()
+    };
+    let wo = -view_dir(0.4);
+    let lobe = Bsdf::new(&m, wo);
+    LobeTest {
+        wo: Some(wo),
+        // The total internal reflection peak is sharp enough to need the finer quadrature.
+        energy_integrate_dim: 10,
+        ..standard_test(&lobe)
+    }
+    .run(&mut rand::rngs::Xoshiro256PlusPlus::seed_from_u64(82));
+}
+
+/// Every direction the lobe samples has to be a direction it agrees it can produce: `eval` and
+/// `density` must both report it, and report what the sample itself claimed. Checked from inside
+/// the surface, where the sampled microfacet points the other way and it's easy to get a sign
+/// wrong, leaving directions that carry light but can never be sampled towards, or the reverse.
+#[test]
+fn dielectric_sample_agrees_with_eval_from_inside() {
+    let mut rng = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(90);
+
+    for dispersion_scale in [0.0, 1.0] {
+        let m = Material {
+            specular_roughness: 0.3,
+            specular_ior: 1.5,
+            transmission_weight: 1.0,
+            transmission_dispersion_scale: dispersion_scale,
+            transmission_dispersion_abbe_number: 20.0,
+            ..Material::default()
+        };
+        let lobe = Dielectric::from(&m);
+
+        // Beyond the critical angle, so most of the light is reflected back inside, but the
+        // microfacets that are steep enough still let some of it out.
+        let wo = -view_dir(0.4);
+
+        let (mut reflected, mut transmitted) = (0, 0);
+        for _ in 0..2000 {
+            let Some(sample) = lobe.sample(&mut rng, wo) else {
+                continue;
+            };
+
+            if wo.is_in_same_hemisphere(&sample.wi) {
+                reflected += 1;
+            } else {
+                transmitted += 1;
+            }
+
+            let density = lobe.density(wo, sample.wi);
+            assert!(
+                density > 0.0,
+                "sampled a direction that `density` says is impossible: {:?}",
+                sample.wi
+            );
+            assert!(
+                (density - sample.density).abs() / density.max(sample.density) < 1e-3,
+                "density {density} disagrees with the sample's own {}",
+                sample.density
+            );
+
+            let eval = lobe.eval(wo, sample.wi);
+            let error = throughput_error(&eval, &sample.throughput);
+            assert!(
+                error.max_element() < 1e-3,
+                "eval {eval:?} disagrees with the sample's throughput {:?}",
+                sample.throughput
+            );
+        }
+
+        assert!(
+            reflected > 0 && transmitted > 0,
+            "expected both branches to be sampled, got {reflected} reflected and {transmitted} transmitted"
+        );
+    }
 }

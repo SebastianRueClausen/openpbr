@@ -1,7 +1,13 @@
+use std::array;
+
 use glam::Vec3;
 use num_complex::Complex32 as Complex;
 
 use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
+
+/// The wavelengths, in nanometers, that the RGB channels are taken to stand for. Only matters for
+/// the wavelength-dependent effects: dispersion and thin-film interference.
+pub const RGB_WAVELENGTHS_NM: Vec3 = Vec3::new(620.0, 540.0, 450.0);
 
 /// A relative index of refraction.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,6 +122,138 @@ impl From<f32> for Ior {
     }
 }
 
+/// A relative index of refraction that may differ per RGB channel, as it does when the medium
+/// disperses light. See [`Dispersion`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RgbIor([Ior; 3]);
+
+impl RgbIor {
+    /// The same ratio for every channel, i.e. a medium that doesn't disperse light.
+    pub fn splat(ior: Ior) -> Self {
+        Self([ior; 3])
+    }
+
+    pub fn channel(self, channel: usize) -> Ior {
+        self.0[channel]
+    }
+
+    /// The single ratio shared by all three channels, or `None` if dispersion has spread them
+    /// apart.
+    pub fn uniform(self) -> Option<Ior> {
+        (self.0[0] == self.0[1] && self.0[1] == self.0[2]).then_some(self.0[0])
+    }
+
+    /// The channels that have to be evaluated separately, along with the ratio each of them sees.
+    pub fn channels(self) -> [Option<(Channel, Ior)>; 3] {
+        match self.uniform() {
+            Some(ior) => [Some((Channel::All, ior)), None, None],
+            None => array::from_fn(|channel| Some((Channel::Single(channel), self.0[channel]))),
+        }
+    }
+
+    /// The ratio as seen from the other side of the interface.
+    pub fn inverse(self) -> Self {
+        Self(self.0.map(Ior::inverse))
+    }
+
+    /// The ratios seen by a ray incident from the given side, where `self` is defined as seen
+    /// from outside.
+    pub fn relative(self, from_outside: bool) -> Self {
+        if from_outside { self } else { self.inverse() }
+    }
+
+    pub fn reflectance(self, cos_theta: f32) -> Vec3 {
+        Vec3::from_array(self.0.map(|ior| ior.reflectance(cos_theta)))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Channel {
+    All,
+    Single(usize),
+}
+
+impl Channel {
+    /// `value` restricted to the channels this covers, i.e. zeroed in the ones it doesn't.
+    pub fn mask(self, value: Vec3) -> Vec3 {
+        match self {
+            Channel::All => value,
+            Channel::Single(channel) => {
+                let mut masked = Vec3::ZERO;
+                masked[channel] = value[channel];
+                masked
+            }
+        }
+    }
+
+    /// The probability of picking this channel when only one of them can be followed, as when
+    /// refracting a ray, which can only travel in a single direction. Channels are picked
+    /// uniformly.
+    pub fn probability(self) -> f32 {
+        match self {
+            Channel::All => 1.0,
+            Channel::Single(_) => 1.0 / 3.0,
+        }
+    }
+}
+
+/// The wavelengths at which the Abbe number is defined.
+const FRAUNHOFER_C_NM: f32 = 656.3;
+const FRAUNHOFER_D_NM: f32 = 587.6;
+const FRAUNHOFER_F_NM: f32 = 486.1;
+
+fn inverse_square(x: f32) -> f32 {
+    1.0 / x.powi(2)
+}
+
+/// How much a dielectric spreads its index of refraction across the spectrum.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dispersion {
+    abbe_number: f32,
+}
+
+impl Dispersion {
+    /// `None` if the material doesn't disperse light, in which case its index of refraction is
+    /// the same at every wavelength. OpenPBR Eq. (57).
+    pub fn new(abbe_number: f32, scale: f32) -> Option<Self> {
+        (scale > 0.0 && abbe_number > 0.0).then_some(Self {
+            abbe_number: abbe_number / scale,
+        })
+    }
+
+    /// Spreads `ior` across the RGB wavelengths.
+    pub fn apply(self, ior: Ior) -> RgbIor {
+        RgbIor(array::from_fn(|channel| {
+            self.adjust(ior, RGB_WAVELENGTHS_NM[channel])
+        }))
+    }
+
+    /// `ior` as seen at a single wavelength.
+    fn adjust(self, ior: Ior, wavelength_nm: f32) -> Ior {
+        // A ratio below one is the same interface seen from the denser side. Dispersion happens in
+        // the denser medium, so flip the ratio around, spread it, and flip it back.
+        let flipped = ior.0 < 1.0;
+        let ratio = if flipped { ior.inverse() } else { ior };
+
+        let (a, b) = self.cauchy_coefficients(ratio);
+        let adjusted = Ior(a + b * inverse_square(wavelength_nm));
+
+        if flipped {
+            adjusted.inverse()
+        } else {
+            adjusted
+        }
+    }
+
+    fn cauchy_coefficients(self, Ior(ratio): Ior) -> (f32, f32) {
+        let b = (ratio - 1.0)
+            / (self.abbe_number
+                * (inverse_square(FRAUNHOFER_F_NM) - inverse_square(FRAUNHOFER_C_NM)));
+        let a = ratio - b * inverse_square(FRAUNHOFER_D_NM);
+        (a, b)
+    }
+}
+
 /// A relative complex index of refraction, `n + ik`, for an absorbing medium (e.g. a metal).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComplexIor(pub Complex);
@@ -164,8 +302,7 @@ impl ComplexIor {
     }
 
     /// Fresnel amplitude reflection coefficients at an interface with a (possibly absorbing)
-    /// medium of this IOR, seen from a medium with `outer_ior`. This is the complex analogue of
-    /// [`reflection_coefficient`].
+    /// medium of this IOR, seen from a medium with `outer_ior`.
     pub fn reflection_coefficient(self, outer_ior: Ior, cos_theta: f32) -> Polarized<Complex> {
         fn amplitude(a: Complex, b: Complex) -> Complex {
             let denom = a + b;
@@ -177,6 +314,7 @@ impl ComplexIor {
         }
 
         let refracted_cos_theta = self.refracted_cos_theta(outer_ior, cos_theta);
+
         Polarized {
             s: amplitude(
                 (outer_ior.0 * cos_theta).into(),
@@ -225,6 +363,55 @@ pub fn transmission_coefficient(
 pub struct Polarized<T> {
     pub s: T,
     pub p: T,
+}
+
+#[test]
+fn dispersion_reproduces_abbe_number() {
+    for abbe_number in [20.0, 35.0, 64.0, 95.0] {
+        let dispersion = Dispersion::new(abbe_number, 1.0).unwrap();
+
+        for ior in [Ior(1.3), Ior(1.5), Ior(2.0), Ior(1.0 / 1.5)] {
+            let at = |wavelength| dispersion.adjust(ior, wavelength).0;
+
+            // Flipped ratios describe the same medium seen from the other side, so compare the
+            // spread of the medium itself.
+            let (c, d, f) = if ior.0 < 1.0 {
+                (
+                    1.0 / at(FRAUNHOFER_C_NM),
+                    1.0 / at(FRAUNHOFER_D_NM),
+                    1.0 / at(FRAUNHOFER_F_NM),
+                )
+            } else {
+                (
+                    at(FRAUNHOFER_C_NM),
+                    at(FRAUNHOFER_D_NM),
+                    at(FRAUNHOFER_F_NM),
+                )
+            };
+
+            let expected_d = if ior.0 < 1.0 { 1.0 / ior.0 } else { ior.0 };
+            assert!((d - expected_d).abs() < 1e-4, "{d} vs {expected_d}");
+            assert!(f > d && d > c, "index should fall with wavelength");
+
+            let fitted = (d - 1.0) / (f - c);
+            assert!(
+                (fitted - abbe_number).abs() < 1e-2,
+                "{fitted} vs {abbe_number}"
+            );
+        }
+    }
+}
+
+/// Without dispersion, or at an index that vacuum can't bend light away from, every channel sees
+/// the same interface.
+#[test]
+fn dispersion_is_uniform_when_it_cannot_spread() {
+    assert_eq!(Dispersion::new(20.0, 0.0), None);
+    assert_eq!(Dispersion::new(0.0, 1.0), None);
+
+    let dispersion = Dispersion::new(20.0, 1.0).unwrap();
+    assert_eq!(dispersion.apply(Ior::VACUUM).uniform(), Some(Ior::VACUUM));
+    assert!(dispersion.apply(Ior(1.5)).uniform().is_none());
 }
 
 #[test]

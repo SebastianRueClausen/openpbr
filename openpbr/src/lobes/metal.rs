@@ -5,9 +5,9 @@ use glam::Vec3;
 use super::layering::coat_outer_ior;
 use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
-use crate::ior::Ior;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
+use crate::optics::Ior;
 use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 

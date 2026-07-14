@@ -157,9 +157,16 @@ impl Bvh {
                 }
                 Node::Leaf { triangles } => {
                     for tri in &self.triangles[triangles.start..triangles.end] {
-                        if let Some((t, u, v)) = tri.intersect(ray) && t < t_max {
+                        if let Some((t, u, v)) = tri.intersect(ray)
+                            && t < t_max
+                        {
                             t_max = t;
-                            best = Some(Hit { t, u, v, index: tri.index });
+                            best = Some(Hit {
+                                t,
+                                u,
+                                v,
+                                index: tri.index,
+                            });
                         }
                     }
                 }

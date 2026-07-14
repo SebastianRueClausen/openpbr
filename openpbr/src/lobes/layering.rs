@@ -1,21 +1,21 @@
 use glam::Vec3;
 
 use crate::Material;
-use crate::ior::Ior;
+use crate::optics::{Dispersion, Ior, RgbIor};
 use crate::thin_film::ThinFilm;
 
 /// A smooth dielectric interface between the base substrate and a dielectric medium above it,
 /// for instance a coat or air.
 #[derive(Clone, Copy, Debug)]
 pub struct DielectricInterface {
-    /// Relative IOR across the whole interface, as seen from the outside, adjusted to avoid
-    /// total internal reflections caused by the coat (see [`Self::new`]).
+    /// Relative IOR across the whole interface, as seen from the outside.
     pub ior: Ior,
-    /// Absolute IOR of the medium above the interface: vacuum, or blended towards the coat's IOR
-    /// by `coat_weight` if a coat is present.
+    /// Absolute IOR of the medium above the interface: vacuum or coat.
     pub outer_ior: Ior,
-    /// Absolute (weighted) IOR of the interface itself.
+    /// Absolute IOR of the interface itself.
     pub inner_ior: Ior,
+    /// How the substrate spreads its IOR across the spectrum, if it does so at all.
+    pub dispersion: Option<Dispersion>,
 }
 
 impl DielectricInterface {
@@ -42,12 +42,17 @@ impl DielectricInterface {
             ior,
             outer_ior: coat_outer_ior(material),
             inner_ior: weighted_specular,
+            dispersion: Dispersion::new(
+                material.transmission_dispersion_abbe_number,
+                material.transmission_dispersion_scale,
+            ),
         }
     }
 
-    /// IOR seen by a ray incident from the given side of the interface.
-    pub fn relative_ior(&self, from_outside: bool) -> Ior {
-        self.ior.relative(from_outside)
+    /// IOR seen by a ray incident from the given side of the interface, one per RGB channel since
+    /// dispersion can spread them apart.
+    pub fn relative_ior(&self, from_outside: bool) -> RgbIor {
+        self.spread(self.ior.relative(from_outside))
     }
 
     pub fn is_degenerate(&self) -> bool {
@@ -57,13 +62,26 @@ impl DielectricInterface {
     /// Fresnel reflectance at the interface, including any thin-film iridescence sitting on top
     /// of it.
     pub fn reflectance(&self, from_outside: bool, cos_theta: f32, thin_film: &ThinFilm) -> Vec3 {
-        let base = Vec3::splat(self.relative_ior(from_outside).reflectance(cos_theta));
+        let base = self.relative_ior(from_outside).reflectance(cos_theta);
+
+        // Only the medium below the film picks up dispersion, as in the Adobe implementation. So
+        // when seen from inside, where the dispersive substrate is the medium above the film,
+        // the film doesn't disperse at all. This is not correct.
         let (outer_ior, inner_ior) = if from_outside {
-            (self.outer_ior, self.inner_ior)
+            (self.outer_ior, self.spread(self.inner_ior))
         } else {
-            (self.inner_ior, self.outer_ior)
+            (self.inner_ior, RgbIor::splat(self.outer_ior))
         };
+
         thin_film.blend_dielectric(base, cos_theta, outer_ior, inner_ior)
+    }
+
+    /// Spreads an IOR across the RGB wavelengths, if the substrate disperses light.
+    fn spread(&self, ior: Ior) -> RgbIor {
+        match self.dispersion {
+            Some(dispersion) => dispersion.apply(ior),
+            None => RgbIor::splat(ior),
+        }
     }
 }
 

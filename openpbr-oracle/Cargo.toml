@@ -8,3 +8,9 @@ publish = false
 
 [build-dependencies]
 cc = "1"
+
+[dev-dependencies]
+openpbr = { workspace = true, features = ["rand"] }
+glam = { workspace = true }
+rand = { workspace = true }
+

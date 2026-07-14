@@ -85,6 +85,11 @@ pub struct Material {
     pub thin_film_weight: f32,
     pub thin_film_thickness: f32,
     pub thin_film_ior: f32,
+
+    pub transmission_scatter: Vec3,
+    pub transmission_scatter_anisotropy: f32,
+    pub transmission_dispersion_scale: f32,
+    pub transmission_dispersion_abbe_number: f32,
 }
 
 impl Default for Material {
@@ -117,6 +122,10 @@ impl Default for Material {
             thin_film_weight: 0.0,
             thin_film_thickness: 0.5,
             thin_film_ior: 1.4,
+            transmission_scatter: Vec3::ZERO,
+            transmission_scatter_anisotropy: 0.0,
+            transmission_dispersion_scale: 0.0,
+            transmission_dispersion_abbe_number: 20.0,
         }
     }
 }

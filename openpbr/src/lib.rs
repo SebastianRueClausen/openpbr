@@ -1,10 +1,10 @@
 mod consts;
-pub mod ior;
 pub mod layered;
 pub mod lobes;
 pub mod material;
 pub mod math;
 mod microfacet;
+pub mod optics;
 pub mod sampler;
 mod sampling;
 pub mod thin_film;

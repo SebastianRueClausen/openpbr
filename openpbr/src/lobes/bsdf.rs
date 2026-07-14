@@ -2,9 +2,9 @@ use glam::Vec3;
 
 use super::{Coat, Dielectric, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample};
 use crate::consts::DENOM_TOLERANCE;
-use crate::ior::Ior;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::SphericalCoordinates;
+use crate::optics::Ior;
 use crate::{Material, Sampler};
 
 /// The OpenPBR Bidirectional Scattering Distribution Function (BSDF).

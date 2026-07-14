@@ -21,10 +21,10 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use crate::ior::Ior;
 use crate::lobes::Bsdf;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::Microfacet;
+use crate::optics::Ior;
 use crate::{Material, Sampler};
 
 /// A dielectric interface that both reflects and transmits, sampled as a single coupled event.
