@@ -1086,11 +1086,11 @@ impl eframe::App for Viewer {
                     });
                     ui.add(egui::Slider::new(&mut m.transmission_depth, 0.0..=10.0).text("Depth"));
                     ui.add(
-                        egui::Slider::new(&mut m.transmission_dispersion_scale, 0.0..=5.0)
+                        egui::Slider::new(&mut m.transmission_dispersion_scale, 0.0..=1.0)
                             .text("Dispersion"),
                     );
                     ui.add(
-                        egui::Slider::new(&mut m.transmission_dispersion_abbe_number, 10.0..=95.0)
+                        egui::Slider::new(&mut m.transmission_dispersion_abbe_number, 9.0..=91.0)
                             .text("Abbe Number"),
                     );
                 });
