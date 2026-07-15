@@ -3,7 +3,7 @@ use crate::{
     material::Material,
     math::{LocalRotation, SphericalCoordinates},
     microfacet::{self, Microfacet},
-    optics::Ior,
+    optics::{Channels, Ior},
 };
 use glam::Vec3;
 use std::f32::consts::PI;
@@ -113,6 +113,8 @@ impl Lobe for Coat {
             throughput: brdf,
             wi: rotation.inverse_rotate(wi),
             density,
+            channel_densities: Vec3::splat(density),
+            channel: Channels::All,
         })
     }
 

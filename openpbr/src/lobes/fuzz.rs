@@ -3,6 +3,7 @@ use std::f32::consts::PI;
 use glam::{Vec2, Vec3};
 
 use super::{Lobe, LobeType, Sample};
+use crate::optics::Channels;
 use crate::{Sampler, material::Material, math::SphericalCoordinates, sampling};
 
 /// The fuzz lobe.
@@ -72,6 +73,8 @@ impl Lobe for Fuzz {
             throughput,
             density,
             wi,
+            channel_densities: Vec3::splat(density),
+            channel: Channels::All,
         })
     }
 

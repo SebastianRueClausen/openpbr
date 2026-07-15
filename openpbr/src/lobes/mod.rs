@@ -14,6 +14,7 @@ use std::ops::{Index, IndexMut};
 use glam::Vec3;
 
 use crate::Sampler;
+use crate::optics::Channels;
 pub use bsdf::Bsdf;
 pub use coat::Coat;
 pub use dielectric::Dielectric;
@@ -30,8 +31,20 @@ pub struct Sample {
     pub throughput: Vec3,
     /// The probability density of the sample.
     pub density: f32,
+    /// The density with which each channel's own sampling would have generated `wi`. If the sample
+    /// did not disperse, this will be equal to `density`.
+    pub channel_densities: Vec3,
     /// The type of lobe that generated the sample.
     pub lobe_type: LobeType,
+    /// The channel this event committed the path to, [`Channel::All`] if it left the path on
+    /// whichever channels it already followed. Only a refraction through a dispersive interface
+    /// ever commits to one.
+    ///
+    /// [`Bsdf::sample`] resolves this against the channel the path arrived on, so the channel it
+    /// returns is simply the one the path follows from here. That has to be fed back into the next
+    /// [`Bsdf`] the path meets, or dispersion turns into noise. See
+    /// [`crate::optics::RgbIor::channels`].
+    pub channel: Channels,
 }
 
 pub trait Lobe {

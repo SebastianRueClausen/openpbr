@@ -4,7 +4,7 @@ use super::{Coat, Dielectric, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sam
 use crate::consts::DENOM_TOLERANCE;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::SphericalCoordinates;
-use crate::optics::Ior;
+use crate::optics::{Channels, Ior};
 use crate::{Material, Sampler};
 
 /// The OpenPBR Bidirectional Scattering Distribution Function (BSDF).
@@ -74,6 +74,7 @@ pub struct Bsdf {
     weights: PerLobe<Vec3>,
     probs: PerLobe<f32>,
     wo: Vec3,
+    channels: Channels,
 }
 
 impl Bsdf {
@@ -97,7 +98,16 @@ impl Bsdf {
             weights,
             probs,
             wo,
+            channels: Channels::All,
         }
+    }
+
+    /// Binds this BSDF to the channels the incoming path follows, as reported by the [`Sample`] of
+    /// the previous scattering event.
+    pub fn in_channels(mut self, channels: Channels) -> Self {
+        self.channels = channels;
+        self.dielectric.channels = channels;
+        self
     }
 
     /// Evaluates all the relevant lobes and returns the weighted sum.
@@ -122,18 +132,26 @@ impl Bsdf {
                 let Sample {
                     wi,
                     density,
+                    channel_densities,
                     throughput: lobe_throughput,
+                    channel,
                     ..
                 } = self.sample_lobe(*lobe, wo, rng)?;
 
                 let (mut densities, throughput) = self.eval_lobes(wo, wi, Some(*lobe));
                 densities[*lobe] = density;
+                let total = per_lobe_weighted_sum(&self.probs, &densities);
+
+                let channel_densities = Vec3::splat(total)
+                    + self.probs[*lobe] * (channel_densities - Vec3::splat(density));
 
                 return Some(Sample {
                     throughput: throughput + self.weights[*lobe] * lobe_throughput,
-                    density: per_lobe_weighted_sum(&self.probs, &densities),
+                    density: total,
+                    channel_densities,
                     lobe_type: *lobe,
                     wi,
+                    channel: self.channels.commit(channel),
                 });
             }
         }

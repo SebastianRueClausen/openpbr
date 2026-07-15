@@ -4,6 +4,7 @@ use glam::Vec3;
 
 use super::{Lobe, LobeType, Sample};
 use crate::math::SphericalCoordinates;
+use crate::optics::Channels;
 use crate::sampling::{cosine_hemisphere_density, cosine_hemisphere_sample};
 use crate::{Material, Sampler};
 
@@ -71,6 +72,8 @@ impl Lobe for Diffuse {
             throughput,
             density,
             wi,
+            channel_densities: Vec3::splat(density),
+            channel: Channels::All,
         })
     }
 

@@ -7,7 +7,7 @@ use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
-use crate::optics::Ior;
+use crate::optics::{Channels, Ior};
 use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 
@@ -147,6 +147,8 @@ impl Lobe for Metal {
             throughput: brdf,
             wi: rotation.inverse_rotate(wi),
             density,
+            channel_densities: Vec3::splat(density),
+            channel: Channels::All,
         })
     }
 

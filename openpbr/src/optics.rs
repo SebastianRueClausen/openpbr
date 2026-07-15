@@ -1,4 +1,4 @@
-use std::array;
+use std::{array, range::Range};
 
 use glam::Vec3;
 use num_complex::Complex32 as Complex;
@@ -144,10 +144,10 @@ impl RgbIor {
     }
 
     /// The channels that have to be evaluated separately, along with the ratio each of them sees.
-    pub fn channels(self) -> [Option<(Channel, Ior)>; 3] {
+    pub fn channels(self) -> [Option<(Channels, Ior)>; 3] {
         match self.uniform() {
-            Some(ior) => [Some((Channel::All, ior)), None, None],
-            None => array::from_fn(|channel| Some((Channel::Single(channel), self.0[channel]))),
+            Some(ior) => [Some((Channels::All, ior)), None, None],
+            None => array::from_fn(|channel| Some((Channels::Single(channel), self.0[channel]))),
         }
     }
 
@@ -167,18 +167,29 @@ impl RgbIor {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Channel {
+/// The RGB channels a value covers.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Channels {
+    #[default]
     All,
     Single(usize),
 }
 
-impl Channel {
+impl Channels {
+    /// The channel a path follows after a scattering event that committed it to `committed`, given
+    /// that it arrived on `self`. A path only ever commits once.
+    pub fn commit(self, committed: Channels) -> Channels {
+        match committed {
+            Channels::All => self,
+            single => single,
+        }
+    }
+
     /// `value` restricted to the channels this covers, i.e. zeroed in the ones it doesn't.
     pub fn mask(self, value: Vec3) -> Vec3 {
         match self {
-            Channel::All => value,
-            Channel::Single(channel) => {
+            Channels::All => value,
+            Channels::Single(channel) => {
                 let mut masked = Vec3::ZERO;
                 masked[channel] = value[channel];
                 masked
@@ -186,14 +197,66 @@ impl Channel {
         }
     }
 
-    /// The probability of picking this channel when only one of them can be followed, as when
-    /// refracting a ray, which can only travel in a single direction. Channels are picked
-    /// uniformly.
-    pub fn probability(self) -> f32 {
-        match self {
-            Channel::All => 1.0,
-            Channel::Single(_) => 1.0 / 3.0,
+    /// All the channel indices this covers.
+    pub fn indices(&self) -> Range<usize> {
+        match *self {
+            Channels::All => (0..3).into(),
+            Channels::Single(index) => (index..index + 1).into(),
         }
+    }
+
+    /// The number of channels this covers.
+    pub fn count(&self) -> usize {
+        match self {
+            Channels::All => 3,
+            Channels::Single(_) => 1,
+        }
+    }
+}
+
+/// The multiple importance sampling weights of a path that follows one channel through a dispersive
+/// interface.
+///
+/// For dispersive materials, a path is built by sampling directions from a single channel. However,
+/// we still want to count the other channels. Here we can use importance sampling. Each channel
+/// is chosen a third of the time (at the first dispersion), which becomes the channel we use going
+/// forward. We can still count the other channels, but we have to weigh the contribution of the
+/// path. This weight is a function of the probability density of generating the path for each
+/// channel. We have to track these densities, which is what this struct does. Each time the path
+/// disperses, the channel weights must be updated using [`ChannelWeights::scatter`].
+///
+/// At the very end, the contribution of the path must be weighed by [`ChannelWeights::weight`].
+///
+/// In literature this technique is sometimes referred to as hero path sampling, which is due to
+/// in "Hero Wavelength Spectral Sampling" by Wilkie et al. (2014).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChannelWeights {
+    /// How likely each channel was to have sampled the path so far, relative to the channel that
+    /// actually did.
+    relative_density: Vec3,
+}
+
+impl Default for ChannelWeights {
+    fn default() -> Self {
+        Self {
+            relative_density: Vec3::ONE,
+        }
+    }
+}
+
+impl ChannelWeights {
+    /// Folds in a scattering event that sampled a direction with density `density`, which each
+    /// channel would have sampled with density `channel_densities`.
+    pub fn scatter(&mut self, channel_densities: Vec3, density: f32) {
+        if density > 0.0 {
+            self.relative_density *= channel_densities / density;
+        }
+    }
+
+    /// The balance heuristic weight of the path, to be applied to the radiance it carries.
+    pub fn weight(self) -> f32 {
+        let total = self.relative_density.element_sum();
+        if total > 0.0 { 3.0 / total } else { 0.0 }
     }
 }
 

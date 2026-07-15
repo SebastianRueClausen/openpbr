@@ -3,7 +3,11 @@ use crate::{Progress, bvh::Ray};
 use std::{f32::consts::PI, sync::Arc};
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use openpbr::{Bsdf, Material, math::SurfaceBasis};
+use openpbr::{
+    Bsdf, Material,
+    math::SurfaceBasis,
+    optics::{ChannelWeights, Channels},
+};
 use rand::RngExt;
 
 #[allow(dead_code)]
@@ -54,6 +58,8 @@ struct PathState {
     accumulated: Vec3,
     throughput: Vec3,
     ray: Ray,
+    channel: Channels,
+    channel_weights: ChannelWeights,
 }
 
 fn sample_ndc(x: u32, y: u32, config: &Config, rng: &mut impl rand::Rng) -> Vec2 {
@@ -133,7 +139,9 @@ fn next_bounce(
     let Some(hit) = model.bvh.hit(&path_state.ray) else {
         let image::Rgb(radiance) =
             sample_equirectangular_in_direction(environment, path_state.ray.direction);
-        path_state.accumulated += path_state.throughput * Vec3::from_array(radiance);
+        path_state.accumulated += path_state.throughput
+            * Vec3::from_array(radiance)
+            * path_state.channel_weights.weight();
         return false;
     };
 
@@ -163,7 +171,7 @@ fn next_bounce(
 
     match implementation {
         Implementation::OpenPBR => {
-            let bsdf = Bsdf::new(material, wo);
+            let bsdf = Bsdf::new(material, wo).in_channels(path_state.channel);
 
             /*
             let wi_light = basis.inverse_transform(light.direction);
@@ -186,6 +194,10 @@ fn next_bounce(
 
             let wi_world = basis.transform(sample.wi);
             path_state.throughput *= sample.throughput * sample.wi.z.abs() / sample.density;
+            path_state.channel = sample.channel;
+            path_state
+                .channel_weights
+                .scatter(sample.channel_densities, sample.density);
             path_state.ray = Ray {
                 origin: position + wi_world.dot(normal).signum() * normal * 1e-4,
                 direction: wi_world,
@@ -278,6 +290,8 @@ fn integrate_pixel(
             ray: camera_ray(ndc, camera, constants),
             accumulated: Vec3::ZERO,
             throughput: Vec3::ONE,
+            channel: Channels::All,
+            channel_weights: ChannelWeights::default(),
         };
 
         for _ in 0..config.bounces {

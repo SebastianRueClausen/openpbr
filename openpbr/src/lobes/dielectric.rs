@@ -7,7 +7,7 @@ use crate::consts::DENOM_TOLERANCE;
 use crate::lobes::layering::DielectricInterface;
 use crate::math::{LocalRotation, SphericalCoordinates};
 use crate::microfacet::{self, Microfacet};
-use crate::optics::{Ior, RgbIor};
+use crate::optics::{Channels, Ior, RgbIor};
 use crate::thin_film::ThinFilm;
 use crate::{Material, Sampler};
 
@@ -19,35 +19,26 @@ fn tint(transmission_color: Vec3, transmission_depth: f32) -> Vec3 {
     }
 }
 
-/// Recover the microfacet normal that would have reflected `wo` into `wi`, i.e. their bisector.
-/// Returns `None` if they point in exactly opposite directions, which no microfacet can reflect
-/// between.
-///
-/// No backfacing microfacet has to be rejected here: the bisector of two directions on the same
-/// side of the surface lies on that side too. That holds just as well when both of them are
-/// *below* the surface, which is what an internal reflection is.
 fn reflection_microfacet_normal(wo: Vec3, wi: Vec3) -> Option<Vec3> {
     (wo + wi).try_normalize()
 }
 
-/// Recover the generalized half-vector, i.e. the microfacet normal that would have refracted
-/// `wo` into `wi`. Returns `None` if `wi` could not have come from a valid scattering of `wo`
+/// Recover the microfacet normal that would have refracted `wo` into `wi`.
+/// Returns `None` if `wi` could not have come from a valid scattering of `wo`
 /// through any microfacet.
 fn microfacet_normal(wo: Vec3, wi: Vec3, ior: Ior) -> Option<Vec3> {
     if wo.cos_theta() == 0.0 || wi.cos_theta() == 0.0 {
         return None;
     }
 
-    let etap = ior.inverse().0;
-    let normal = (wi * etap + wo).try_normalize()?;
+    let normal = (wi * ior.inverse().0 + wo).try_normalize()?;
     let normal = if normal.cos_theta() < 0.0 {
         -normal
     } else {
         normal
     };
 
-    // Discard backfacing microfacets. A half-vector that isn't on the same side as both `wo`
-    // and `wi` could not actually have produced this scattering event.
+    // Discard backfacing microfacets.
     if normal.dot(wi) * wi.cos_theta() < 0.0 || normal.dot(wo) * wo.cos_theta() < 0.0 {
         return None;
     }
@@ -61,14 +52,11 @@ fn transmission_bsdf_and_density(
     wo: Vec3,
     wi: Vec3,
     ior: Ior,
-    fresnel: Vec3,
+    reflectance: Vec3,
 ) -> (Vec3, f32) {
     let wo_dot_normal = wo.dot(microfacet_normal);
     let wi_dot_normal = wi.dot(microfacet_normal);
 
-    // The density of the microfacets `wo` can actually see. It takes the magnitude of
-    // `wo_dot_normal`, so that it doesn't matter which side of the surface the microfacet normal
-    // was oriented towards: `wo` sees the same facet either way.
     let distribution = microfacet.distribution(microfacet_normal);
     let microfacet_density = distribution * microfacet.masking(wo) * wo_dot_normal.abs()
         / wo.cos_theta().abs().max(DENOM_TOLERANCE);
@@ -78,7 +66,7 @@ fn transmission_bsdf_and_density(
         .max(DENOM_TOLERANCE);
     let density = microfacet_density * wi_dot_normal.abs() / denom;
 
-    let transmission = (Vec3::ONE - fresnel).clamp(Vec3::ZERO, Vec3::ONE);
+    let transmission = (Vec3::ONE - reflectance).clamp(Vec3::ZERO, Vec3::ONE);
     let visibility = microfacet.visibility(wo, wi);
 
     let cos_product = (wi.cos_theta() * wo.cos_theta()).abs().max(DENOM_TOLERANCE);
@@ -90,9 +78,14 @@ fn transmission_bsdf_and_density(
     (btdf, density)
 }
 
+struct Transmission {
+    btdf: Vec3,
+    /// The density with which each channel's own sampling would have generated the direction.
+    channel_densities: Vec3,
+    density: f32,
+}
+
 /// The dielectric lobe.
-///
-/// The coat is modelled using `interface`.
 #[derive(Clone, Copy, Debug)]
 pub struct Dielectric {
     /// The dielectric interface this lobe scatters through, already accounting for any medium
@@ -117,6 +110,8 @@ pub struct Dielectric {
     pub rotation: f32,
     /// Thin-film iridescence sitting on top of the interface's own Fresnel reflectance.
     pub thin_film: ThinFilm,
+    /// The channel the incoming path already follows.
+    pub channels: Channels,
 }
 
 impl Dielectric {
@@ -133,33 +128,64 @@ impl Dielectric {
             .inverse()
     }
 
-    /// The BTDF for a transmission from `wo` to `wi`, and the density with which [`Self::sample`]
-    /// generates it.
-    fn transmission(&self, microfacet: &Microfacet, wo: Vec3, wi: Vec3) -> (Vec3, f32) {
+    /// The BTDF for a transmission from `wo` to `wi` through a single channel of the interface, and
+    /// the density with which that channel's own sampling would have generated the direction.
+    fn channel_transmission(
+        &self,
+        microfacet: &Microfacet,
+        wo: Vec3,
+        wi: Vec3,
+        channel: Channels,
+        ior: Ior,
+    ) -> (Vec3, f32) {
+        let Some(microfacet_normal) = microfacet_normal(wo, wi, ior) else {
+            return (Vec3::ZERO, 0.0);
+        };
+
         let from_outside = wo.is_in_upper_hemisphere();
+        let reflectance = self.reflectance(from_outside, wo.dot(microfacet_normal).abs());
+        let (btdf, density) =
+            transmission_bsdf_and_density(microfacet, microfacet_normal, wo, wi, ior, reflectance);
+        let (_, p_transmit) = self.branch_probabilities(reflectance);
 
+        (channel.mask(btdf), p_transmit * density)
+    }
+
+    /// The BTDF for a transmission from `wo` to `wi`.
+    fn transmission(&self, microfacet: &Microfacet, wo: Vec3, wi: Vec3) -> Transmission {
         let mut btdf = Vec3::ZERO;
-        let mut density = 0.0;
+        let mut channel_densities = Vec3::ZERO;
 
-        for (channel, ior) in self.refractive_iors(wo).channels().into_iter().flatten() {
-            let Some(microfacet_normal) = microfacet_normal(wo, wi, ior) else {
-                continue;
-            };
+        let iors = self.refractive_iors(wo);
 
-            let fresnel = self.reflectance(from_outside, wo.dot(microfacet_normal).abs());
+        for (channels, ior) in iors.channels().into_iter().flatten() {
             let (channel_btdf, channel_density) =
-                transmission_bsdf_and_density(microfacet, microfacet_normal, wo, wi, ior, fresnel);
-            let (_, p_transmit) = self.branch_probabilities(fresnel);
+                self.channel_transmission(microfacet, wo, wi, channels, ior);
 
-            btdf += channel.mask(channel_btdf);
-            density += channel.probability() * p_transmit * channel_density;
+            btdf += channel_btdf;
+
+            for index in channels.indices() {
+                channel_densities[index] = channel_density;
+            }
         }
 
-        (btdf, density)
+        let density = self
+            .channels
+            .indices()
+            .into_iter()
+            .map(|index| channel_densities[index])
+            .sum::<f32>()
+            / self.channels.count() as f32;
+
+        Transmission {
+            btdf,
+            channel_densities,
+            density,
+        }
     }
 
     /// Splits `fresnel` into normalized (reflect, transmit) sampling probabilities, weighted by
-    /// how much each branch actually contributes.
+    /// how much each branch contributes.
     fn branch_probabilities(&self, fresnel: Vec3) -> (f32, f32) {
         let reflect = (self.specular_color * fresnel).max_element();
         let transmit = self.transmission_weight
@@ -214,7 +240,7 @@ impl Lobe for Dielectric {
                 microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
             brdf * self.specular_color
         } else {
-            let (btdf, _) = self.transmission(&microfacet, wo, wi);
+            let Transmission { btdf, .. } = self.transmission(&microfacet, wo, wi);
             btdf * tint(self.transmission_color, self.transmission_depth) * self.transmission_weight
         }
     }
@@ -233,13 +259,13 @@ impl Lobe for Dielectric {
                 .flip_hemisphere()
         };
 
-        let fresnel = if self.interface.is_degenerate() {
+        let reflectance = if self.interface.is_degenerate() {
             Vec3::ZERO
         } else {
             self.reflectance(wo.is_in_upper_hemisphere(), wo.dot(microfacet_normal).abs())
         };
 
-        let (p_reflect, p_transmit) = self.branch_probabilities(fresnel);
+        let (p_reflect, p_transmit) = self.branch_probabilities(reflectance);
         if p_reflect + p_transmit <= 0.0 {
             return None;
         }
@@ -251,26 +277,46 @@ impl Lobe for Dielectric {
             }
 
             let (brdf, density) =
-                microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
+                microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, reflectance);
 
             Some(Sample {
                 lobe_type: LobeType::Dielectric,
                 throughput: brdf * self.specular_color,
                 wi: rotation.inverse_rotate(wi),
                 density: density * p_reflect,
+                channel_densities: Vec3::splat(density * p_reflect),
+                channel: Channels::All,
             })
         } else {
             let iors = self.refractive_iors(wo);
 
-            // A refracted ray travels in a single direction, so under dispersion we follow one
-            // channel and let `transmission` weigh in the ones we didn't pick.
-            let ior = match iors.uniform() {
-                Some(ior) => ior,
-                None => iors.channel(((rng.next_f32() * 3.0) as usize).min(2)),
+            let channel = if iors.uniform().is_some() {
+                Channels::All
+            } else {
+                // The iors are not uniform across channels. Either choose the current single
+                // channel, or sample a new channel.
+
+                match self.channels {
+                    Channels::Single(channel) => Channels::Single(channel),
+                    Channels::All => {
+                        // It would be nice if the sampler could sample integers, but it's fine.
+                        Channels::Single(((rng.next_f32() * 3.0) as usize).min(2))
+                    }
+                }
+            };
+
+            let ior = match channel {
+                Channels::All => iors.uniform()?,
+                Channels::Single(channel) => iors.channel(channel),
             };
 
             let wi = ior.refract(wo, microfacet_normal)?;
-            let (btdf, density) = self.transmission(&microfacet, wo, wi);
+
+            let Transmission {
+                btdf,
+                channel_densities,
+                density,
+            } = self.transmission(&microfacet, wo, wi);
 
             if density <= 0.0 {
                 return None;
@@ -283,6 +329,8 @@ impl Lobe for Dielectric {
                     * self.transmission_weight,
                 wi: rotation.inverse_rotate(wi),
                 density,
+                channel_densities,
+                channel,
             })
         }
     }
@@ -310,8 +358,7 @@ impl Lobe for Dielectric {
                 microfacet::torrance_sparrow(&microfacet, wo, wi, microfacet_normal, fresnel);
             density * p_reflect
         } else {
-            let (_, density) = self.transmission(&microfacet, wo, wi);
-            density
+            self.transmission(&microfacet, wo, wi).density
         }
     }
 
@@ -336,6 +383,7 @@ impl From<&Material> for Dielectric {
                 material.thin_film_thickness,
                 Ior(material.thin_film_ior),
             ),
+            channels: Channels::All,
         }
     }
 }
