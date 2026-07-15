@@ -22,7 +22,6 @@ pub struct DirectionalLight {
 pub enum Implementation {
     OpenPBR,
     Oracle,
-    MonteCarloLayered,
 }
 
 #[derive(Clone)]
@@ -245,21 +244,6 @@ fn next_bounce(
             // cancellation), so it must be used directly rather than divided by `pdf` again.
             let weight = Vec3::from(sample.weight.diffuse) + Vec3::from(sample.weight.specular);
             path_state.throughput *= weight;
-            path_state.ray = Ray {
-                origin: position + wi_world.dot(normal).signum() * normal * 1e-4,
-                direction: wi_world,
-            };
-        }
-        Implementation::MonteCarloLayered => {
-            let bsdf = openpbr::LayeredBsdf::new(material, wo);
-            let Some(sample) = bsdf.sample(rng) else {
-                return false;
-            };
-
-            let wi_world = basis.transform(sample.wi);
-            // `sample.weight` already includes every bounce's `throughput * cos / density`, so it is
-            // applied directly.
-            path_state.throughput *= sample.weight;
             path_state.ray = Ray {
                 origin: position + wi_world.dot(normal).signum() * normal * 1e-4,
                 direction: wi_world,

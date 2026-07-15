@@ -1153,11 +1153,6 @@ impl eframe::App for Viewer {
                             path_tracer::Implementation::Oracle,
                             "Oracle",
                         );
-                        ui.selectable_value(
-                            &mut c.implementation,
-                            path_tracer::Implementation::MonteCarloLayered,
-                            "MC Layered",
-                        );
                     });
                 });
 
@@ -1251,7 +1246,6 @@ impl eframe::App for Viewer {
                                 match c.implementation {
                                     path_tracer::Implementation::OpenPBR => "OpenPBR",
                                     path_tracer::Implementation::Oracle => "Oracle",
-                                    path_tracer::Implementation::MonteCarloLayered => "MC Layered",
                                 }
                             ));
                             ui.separator();
