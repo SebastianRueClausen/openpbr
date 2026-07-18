@@ -1,7 +1,7 @@
 #[cfg(not(feature = "std"))]
 use num_traits::Float;
 
-use core::{array, range::Range};
+use core::range::Range;
 
 use glam::Vec3;
 
@@ -151,13 +151,22 @@ impl RgbIor {
     pub fn channels(self) -> [Option<(Channels, Ior)>; 3] {
         match self.uniform() {
             Some(ior) => [Some((Channels::All, ior)), None, None],
-            None => array::from_fn(|channel| Some((Channels::Single(channel), self.0[channel]))),
+            // Explicit instead of `array::from_fn` due to bug in RustGPU.
+            None => [
+                Some((Channels::Single(0), self.0[0])),
+                Some((Channels::Single(1), self.0[1])),
+                Some((Channels::Single(2), self.0[2])),
+            ],
         }
     }
 
     /// The ratio as seen from the other side of the interface.
     pub fn inverse(self) -> Self {
-        Self(self.0.map(Ior::inverse))
+        Self([
+            self.0[0].inverse(),
+            self.0[1].inverse(),
+            self.0[2].inverse(),
+        ])
     }
 
     /// The ratios seen by a ray incident from the given side, where `self` is defined as seen
@@ -167,7 +176,12 @@ impl RgbIor {
     }
 
     pub fn reflectance(self, cos_theta: f32) -> Vec3 {
-        Vec3::from_array(self.0.map(|ior| ior.reflectance(cos_theta)))
+        // Explicit instead of `array::from_fn` due to bug in RustGPU.
+        Vec3::from_array([
+            self.0[0].reflectance(cos_theta),
+            self.0[1].reflectance(cos_theta),
+            self.0[2].reflectance(cos_theta),
+        ])
     }
 }
 
@@ -290,9 +304,12 @@ impl Dispersion {
 
     /// Spreads `ior` across the RGB wavelengths.
     pub fn apply(self, ior: Ior) -> RgbIor {
-        RgbIor(array::from_fn(|channel| {
-            self.adjust(ior, RGB_WAVELENGTHS_NM[channel])
-        }))
+        // Explicit instead of `array::from_fn` due to bug in RustGPU.
+        RgbIor([
+            self.adjust(ior, RGB_WAVELENGTHS_NM[0]),
+            self.adjust(ior, RGB_WAVELENGTHS_NM[1]),
+            self.adjust(ior, RGB_WAVELENGTHS_NM[2]),
+        ])
     }
 
     /// `ior` as seen at a single wavelength.

@@ -6,7 +6,7 @@
 #[cfg(not(feature = "std"))]
 use num_traits::Float;
 
-use core::{array, f32::consts::PI};
+use core::f32::consts::PI;
 
 use glam::Vec3;
 
@@ -148,7 +148,7 @@ impl FilmEntry {
             return Vec3::ONE;
         };
 
-        Vec3::from_array(array::from_fn(|channel| {
+        let channel_reflectance = |channel: usize| -> f32 {
             let base_reflectance =
                 base_iors[channel].reflection_coefficient(film_ior, film_cos_theta);
             let phase = round_trip_phase(opd, wavelengths_nm[channel]);
@@ -168,7 +168,14 @@ impl FilmEntry {
             );
 
             0.5 * (s + p)
-        }))
+        };
+
+        // Explicit instead of `array::from_fn` due to bug in RustGPU.
+        Vec3::from_array([
+            channel_reflectance(0),
+            channel_reflectance(1),
+            channel_reflectance(2),
+        ])
     }
 }
 
@@ -179,7 +186,11 @@ pub fn dielectric_reflectance(
     base_ior: RgbIor,
     thickness_nm: f32,
 ) -> Vec3 {
-    let base_iors = array::from_fn(|channel| base_ior.channel(channel).into());
+    let base_iors = [
+        base_ior.channel(0).into(),
+        base_ior.channel(1).into(),
+        base_ior.channel(2).into(),
+    ];
     FilmEntry::new(cos_theta, outer_ior, film_ior, thickness_nm)
         .reflectance(RGB_WAVELENGTHS_NM, base_iors)
 }
@@ -192,8 +203,12 @@ pub fn metal_reflectance(
     tint: Vec3,
     thickness_nm: f32,
 ) -> Vec3 {
-    let base_iors =
-        array::from_fn(|channel| ComplexIor::from_metal_reflectance(f0[channel], tint[channel]));
+    // Explicit instead of `array::from_fn` due to bug in RustGPU.
+    let base_iors = [
+        ComplexIor::from_metal_reflectance(f0[0], tint[0]),
+        ComplexIor::from_metal_reflectance(f0[1], tint[1]),
+        ComplexIor::from_metal_reflectance(f0[2], tint[2]),
+    ];
     FilmEntry::new(cos_theta, outer_ior, film_ior, thickness_nm)
         .reflectance(RGB_WAVELENGTHS_NM, base_iors)
 }

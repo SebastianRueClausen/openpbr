@@ -1,0 +1,15 @@
+[package]
+name = "openpbr-gpu"
+version = "0.1.0"
+edition = "2024"
+
+# rust-gpu compiles the shader crate as a `dylib` for the SPIR-V target; `lib` is kept so the
+# crate can also be type-checked on the host (where `#[spirv(..)]` becomes a no-op).
+[lib]
+crate-type = ["dylib", "lib"]
+
+[dependencies]
+spirv-std = "=0.10.0-alpha.1"
+# The core BSDF library, built for a bare GPU: no std, transcendentals via libm (which
+# rustc_codegen_spirv lowers to native GLSL.std.450 ops).
+openpbr = { path = "../openpbr", default-features = false, features = ["libm"] }

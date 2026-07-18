@@ -92,8 +92,16 @@ impl<T> PerLobe<T> {
     }
 
     /// Build a map by calling `f` for each lobe type.
-    fn from_fn(f: impl FnMut(LobeType) -> T) -> Self {
-        Self(LobeType::ALL.map(f))
+    fn from_fn(mut f: impl FnMut(LobeType) -> T) -> Self {
+        // The values are constructed explicitly rather than with `[T; N]::map`, whose `MaybeUninit`
+        // backing array lowers to a struct `memset` that rust-gpu cannot codegen.
+        Self([
+            f(LobeType::Fuzz),
+            f(LobeType::Coat),
+            f(LobeType::Metal),
+            f(LobeType::Dielectric),
+            f(LobeType::Diffuse),
+        ])
     }
 
     fn values(&self) -> impl Iterator<Item = &T> {

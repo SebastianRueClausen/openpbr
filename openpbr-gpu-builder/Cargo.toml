@@ -1,0 +1,9 @@
+[package]
+name = "openpbr-gpu-builder"
+version = "0.1.0"
+edition = "2024"
+
+# Host-side driver that invokes rust-gpu's `spirv-builder` to compile `openpbr-gpu` to a `.spv`
+# module. Run with `cargo run -p openpbr-gpu-builder`.
+[dependencies]
+spirv-builder = "=0.10.0-alpha.1"
