@@ -3,7 +3,6 @@ pub mod coat;
 pub mod dielectric;
 pub mod diffuse;
 pub mod fuzz;
-pub mod layering;
 pub mod metal;
 
 #[cfg(test)]

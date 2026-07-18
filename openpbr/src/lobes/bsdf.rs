@@ -2,7 +2,7 @@ use glam::Vec3;
 
 use super::{Coat, Dielectric, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample};
 use crate::consts::DENOM_TOLERANCE;
-use crate::lobes::layering::DielectricInterface;
+use crate::lobes::dielectric::DielectricInterface;
 use crate::math::SphericalCoordinates;
 use crate::optics::{Channels, Ior};
 use crate::{Material, Sampler};

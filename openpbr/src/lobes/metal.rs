@@ -2,7 +2,6 @@ use std::f32::consts::PI;
 
 use glam::Vec3;
 
-use super::layering::coat_outer_ior;
 use super::{Lobe, LobeType, Sample};
 use crate::consts::DENSITY_EPSILON;
 use crate::math::{LocalRotation, SphericalCoordinates};
@@ -211,7 +210,7 @@ impl From<&Material> for Metal {
                 material.thin_film_thickness,
                 Ior(material.thin_film_ior),
             ),
-            outer_ior: coat_outer_ior(material),
+            outer_ior: Ior::VACUUM.blend(Ior(material.coat_ior), material.coat_weight),
         }
     }
 }
