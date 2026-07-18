@@ -63,3 +63,6 @@ Every lobe is checked against the same statistical tests in `openpbr/src/lobes/t
 - **Energy conservation**: `eval` never returns more energy than it received, integrated over the sphere.
 
 These run across many material configurations per lobe: rough and smooth, isotropic and anisotropic, with and without coat, dispersive, thin-film, and viewed from both inside and outside the surface. The implementation has also been extensively cross-checked against Adobe's using the viewer. The two implementations aren't identical, so some differences are expected, but they should look very similar in most cases.
+
+## GPU?
+Ray tracers are commonly GPUs these days. So does this crate work on GPUs? Not yet, but that remains a goal. In theory it should be possible with [RustGPU](https://github.com/rust-gpu/rust-gpu). It remains to see how difficult it is to port.
