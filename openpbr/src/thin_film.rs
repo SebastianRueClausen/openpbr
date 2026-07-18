@@ -9,8 +9,8 @@ use num_traits::Float;
 use core::{array, f32::consts::PI};
 
 use glam::Vec3;
-use num_complex::Complex32 as Complex;
 
+use crate::complex::Complex;
 use crate::consts::DENOM_TOLERANCE;
 use crate::optics::{self, ComplexIor, Ior, Polarized, RGB_WAVELENGTHS_NM, RgbIor};
 

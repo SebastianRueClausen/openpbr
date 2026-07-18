@@ -27,7 +27,7 @@ There are two other from-scratch implementations worth knowing about: the [refer
 
 The implementation is split into lobes, each as independent as possible. The full output is simply a weighted average of the lobes' outputs. Each lobe can also be used on its own. You'll find them in `openpbr/src/lobes`; see the docs on each lobe for implementation details.
 
-The only mandatory dependencies are [`glam`](https://crates.io/crates/glam) for vector types, [`num-complex`](https://crates.io/crates/num-complex), and [`num-traits`](https://crates.io/crates/num-traits). The crate supports no_std.
+The only mandatory dependencies are [`glam`](https://crates.io/crates/glam) for vector types, and [`num-traits`](https://crates.io/crates/num-traits) for `no_std`.
 
 Only RGB is supported at the moment, and all computations are done in `f32`. The geometric cosine term is not included in the output.
 

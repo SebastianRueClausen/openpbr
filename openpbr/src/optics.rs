@@ -4,7 +4,8 @@ use num_traits::Float;
 use core::{array, range::Range};
 
 use glam::Vec3;
-use num_complex::Complex32 as Complex;
+
+use crate::complex::Complex;
 
 use crate::consts::{DENOM_TOLERANCE, IOR_EPSILON};
 

@@ -1,5 +1,6 @@
 #![cfg_attr(not(test), no_std)]
 
+mod complex;
 mod consts;
 pub mod lobes;
 pub mod material;
