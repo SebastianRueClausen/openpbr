@@ -1,4 +1,7 @@
-use std::{array, range::Range};
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
+
+use core::{array, range::Range};
 
 use glam::Vec3;
 use num_complex::Complex32 as Complex;

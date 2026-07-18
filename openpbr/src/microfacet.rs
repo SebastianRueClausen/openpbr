@@ -1,4 +1,7 @@
-use std::f32::consts::PI;
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
+
+use core::f32::consts::PI;
 
 use glam::{FloatExt, Vec2, Vec3};
 

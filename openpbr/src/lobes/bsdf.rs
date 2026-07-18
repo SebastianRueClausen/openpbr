@@ -1,3 +1,6 @@
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
+
 use glam::Vec3;
 
 use super::{Coat, Dielectric, Diffuse, Fuzz, Lobe, LobeType, Metal, PerLobe, Sample};

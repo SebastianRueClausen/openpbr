@@ -1,3 +1,6 @@
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
+
 use glam::Vec3;
 
 /// A rotation around the normal in local space.

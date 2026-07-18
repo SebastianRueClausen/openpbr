@@ -3,7 +3,10 @@
 //! This is modeled as a three-medium stack (outer, film, base) and solved with the
 //! "Airy formula":  <https://en.wikipedia.org/wiki/Thin-film_interference>.
 
-use std::{array, f32::consts::PI};
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
+
+use core::{array, f32::consts::PI};
 
 use glam::Vec3;
 use num_complex::Complex32 as Complex;

@@ -8,7 +8,7 @@ pub mod metal;
 #[cfg(test)]
 mod test;
 
-use std::ops::{Index, IndexMut};
+use core::ops::{Index, IndexMut};
 
 use glam::Vec3;
 

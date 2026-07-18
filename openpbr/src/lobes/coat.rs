@@ -6,7 +6,7 @@ use crate::{
     optics::{Channels, Ior},
 };
 use glam::Vec3;
-use std::f32::consts::PI;
+use core::f32::consts::PI;
 
 use super::{Lobe, LobeType, Sample};
 
